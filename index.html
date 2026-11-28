@@ -1652,7 +1652,7 @@ async function cloudPushOnce() {
   };
   let metaJson = JSON.stringify(meta);
   if (metaJson.length > 300000 && new Blob([metaJson]).size > 950000) {
-    console.warn('Cloud sync: attendance too large for meta_info, not synced'); delete meta.attendance; metaJson = JSON.stringify(meta);
+    console.warn('Cloud sync: attendance too large for meta_info, not synced'); toast('Attendance cloud par save NAHI hui (size limit). Backup button dabayein.'); delete meta.attendance; metaJson = JSON.stringify(meta);
   }
   const metaSig = cloudHash(metaJson);
   if (!ops.length && metaSig === cloudSig.meta) return;                      // nothing changed → zero writes
@@ -1784,7 +1784,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.153';
+const APP_VER = 'V1.0.154';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -2290,7 +2290,9 @@ function mergeRD(rd) {
         if (Array.isArray(db.trash)) db.trash = db.trash.filter(x => !(x && x.record && x.record.id === item.id && x.sourceKey === k));
       });
     });
-    added += addMissingMeta(db, m, true);
+    const mRest = Object.assign({}, m), mAtt = mRest.attendance; delete mRest.attendance;
+    added += addMissingMeta(db, mRest, true);
+    if (mAtt) added += addMissingMeta(db, { attendance: mAtt }, false);   /* attendance: only fill missing days */
     fullRewrite = true; save();
   } finally { isViewMode = was; }
   mergeRD.last = { added, updated };
@@ -8365,7 +8367,7 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
       saReady = true; rerenderHome();
     }, function () { }));
     subUns.push(cdb().collection('thar_factory').doc('sub_state').onSnapshot(function (s) {
-      var d = s.exists && s.data(); if (!d || !Array.isArray(d.workers)) return;
+      var d = s.exists && s.data(); if (!d || !Array.isArray(d.workers) || !d.workers.length) return;
       db.workers = d.workers; if (tab === 'attendance' || tab === 'production') rerenderSoft();
     }, function () { }));
     subUns.push(cdb().collection(UCOL).doc('sa_' + SA.id).onSnapshot(function (s) {
@@ -8558,6 +8560,7 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
   function pushSubState() {
     try {
       if (isEmployeeMode || !cdb()) return;
+      if (!(db.workers || []).length) return;
       var ws = (db.workers || []).map(function (w) { return { id: w.id, name: w.name }; }), sig = JSON.stringify(ws);
       if (sig === lastWSig) return; lastWSig = sig;
       cdb().collection('thar_factory').doc('sub_state').set({ workers: ws, lastUpdated: Date.now() }).catch(function () { lastWSig = ''; });
@@ -14616,8 +14619,10 @@ body:not(.tb-edit) #taeFab,body:not(.tb-edit) #taeSay{display:none!important}
       if (d.company !== undefined || d.address !== undefined) db.profile = Object.assign({}, db.profile || {}, { company: d.company || '', address: d.address || '' });
     } finally { window.__merging = false; }
     try {
-      cloudSig.meta = cloudHash(JSON.stringify({ company: (db.profile && db.profile.company) || '', address: (db.profile && db.profile.address) || '', buyers: db.buyers || [], peopleCodes: db.peopleCodes || [], attendance: db.attendance || {}, attDel: db.attDel || {}, schema: 2 }));
+      var ca = d.attendance || {}, la = db.attendance || {}, localExtra = !!d.attendance && Object.keys(la).some(function (k) { return ca[k] !== la[k]; });
+      cloudSig.meta = localExtra ? null : cloudHash(JSON.stringify({ company: (db.profile && db.profile.company) || '', address: (db.profile && db.profile.address) || '', buyers: db.buyers || [], peopleCodes: db.peopleCodes || [], attendance: db.attendance || {}, attDel: db.attDel || {}, schema: 2 }));
       localStorage.setItem('thar_meta_ts', String(lu));
+      if (localExtra) setTimeout(function () { try { doPushCloud(); } catch (e) { } }, 1500);
     } catch (e) { }
     try { dataVer++; metaDirty = true; mir.meta = true; scheduleFlush(); } catch (e) { }
     scheduleRender();
@@ -15331,6 +15336,229 @@ body.light .toast.tk-warn,body.light .toast.tk-err{color:#dc2626!important;borde
     var o = window.removePeopleCode; if (typeof o !== 'function') return;
     window.removePeopleCode = async function () { var n = (db.peopleCodes || []).length, r = await o.apply(this, arguments); if ((db.peopleCodes || []).length < n) toast('Name removed'); return r; };
   })();
+})();
+</script>
+<script>
+/* V1.0.154: duplicate workers are merged (attendance kept) and the worker list is synced to Firebase.
+   Attendance is keyed workerId|date, so the same person with two ids looked like two people. */
+(function () {
+  'use strict';
+  var DOC = 'workers_sync', unsub = null, seenCloud = false, cloudSigW = null, pushing = false, quiet = {};
+  function obj(o) { return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }
+  function usable() {
+    try { return !window.__loadFailed && !isViewMode && db && Array.isArray(db.workers) && !(db.__vault && !VS.key); } catch (e) { return false; }
+  }
+  function maps() {
+    db.attendance = obj(db.attendance); db.attDel = obj(db.attDel); db.workerAlias = obj(db.workerAlias); db.workerDel = obj(db.workerDel);
+    if (!Array.isArray(db.workerMergeLog)) db.workerMergeLog = [];
+  }
+  /* final id behind an old id; a loop (two phones chose differently) settles on the smallest id */
+  function resolve(x) {
+    var path = [x], a = db.workerAlias;
+    while (a[x]) { x = a[x]; var at = path.indexOf(x); if (at >= 0) return path.slice(at).sort()[0]; path.push(x); }
+    return x;
+  }
+  function flatten() {
+    var out = {};
+    Object.keys(db.workerAlias).forEach(function (k) { var r = resolve(k); if (r !== k) out[k] = r; });
+    db.workerAlias = out;
+  }
+  function stats(wid) {
+    var n = 0, last = '', p = wid + '|';
+    Object.keys(db.attendance).forEach(function (k) { if (k.indexOf(p) === 0) { n++; var d = k.slice(p.length); if (d > last) last = d; } });
+    return { n: n, last: last };
+  }
+  /* move attendance from -> to. The kept id wins a clash; the other value is written to the log, never silently dropped */
+  function moveAtt(from, to, name, clashes) {
+    var p = from + '|', n = 0;
+    Object.keys(db.attendance).forEach(function (k) {
+      if (k.indexOf(p) !== 0) return;
+      var d = k.slice(p.length), nkey = to + '|' + d, v = db.attendance[k], cur = db.attendance[nkey];
+      if (!cur || cur === 'Unmarked') { db.attendance[nkey] = v; delete db.attDel[nkey]; }
+      else if (v && v !== 'Unmarked' && v !== cur) clashes.push({ name: name, date: d, kept: cur, other: v });
+      delete db.attendance[k]; db.attDel[k] = Date.now(); n++;
+    });
+    return n;
+  }
+  function fill(keep, other) {
+    var ch = false;
+    Object.keys(other).forEach(function (k) {
+      if (k !== 'id' && k !== '_u' && (keep[k] === undefined || keep[k] === '' || keep[k] === null) && other[k] !== undefined && other[k] !== '') { keep[k] = other[k]; ch = true; }
+    });
+    return ch;
+  }
+  function dedupe() {
+    if (!usable()) return { changed: false, merged: 0, clashes: [], rates: [] };
+    maps(); flatten();
+    var changed = false, merged = 0, clashes = [], rates = [], log = [];
+    function absorbInto(keep, w) {
+      if (Number(keep.rate) && Number(w.rate) && Number(keep.rate) !== Number(w.rate)) rates.push({ name: keep.name, kept: keep.rate, other: w.rate });
+      if (fill(keep, w)) keep._u = Date.now();
+      db.workerAlias[w.id] = keep.id;
+      log.push({ from: w.id, to: keep.id, name: w.name, type: w.type || '' });
+      merged++; changed = true;
+    }
+    /* 1) ids already known as old copies */
+    db.workers.slice().forEach(function (w) {
+      var to = w && db.workerAlias[w.id]; if (!to) return;
+      var keep = db.workers.find(function (x) { return x.id === to; });
+      if (!keep && !db.workerDel[to]) return;
+      if (keep) fill(keep, w);
+      db.workers.splice(db.workers.indexOf(w), 1); changed = true;
+    });
+    /* 2) same name (and same role, or role blank) */
+    var groups = {};
+    db.workers.forEach(function (w) { var k = w && prNorm(w.name); if (k) (groups[k] = groups[k] || []).push(w); });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k]; if (g.length < 2) return;
+      var roles = Array.from(new Set(g.map(function (w) { return prNorm(w.type); }).filter(Boolean)));
+      var sets = roles.length < 2 ? [g] : roles.map(function (r) { return g.filter(function (w) { return prNorm(w.type) === r; }); });
+      sets.forEach(function (s) {
+        if (s.length < 2) return;
+        /* keep the copy in current use: latest attendance date, then most days, then smallest id */
+        var st = {}; s.forEach(function (w) { st[w.id] = stats(w.id); });
+        s.sort(function (a, b) { return st[b.id].last.localeCompare(st[a.id].last) || st[b.id].n - st[a.id].n || String(a.id).localeCompare(String(b.id)); });
+        var keep = s[0];
+        s.slice(1).forEach(function (w) {
+          if (w.id !== keep.id) { delete db.workerAlias[keep.id]; absorbInto(keep, w); }
+          db.workers.splice(db.workers.indexOf(w), 1); changed = true;
+        });
+      });
+    });
+    flatten();
+    /* 3) attendance still sitting under any old id (late cloud data, old backup) */
+    var olds = {};
+    Object.keys(db.attendance).forEach(function (k) { var i = k.split('|')[0]; if (db.workerAlias[i]) olds[i] = db.workerAlias[i]; });
+    Object.keys(olds).forEach(function (o) {
+      var keep = db.workers.find(function (x) { return x.id === olds[o]; });
+      if (!keep && !db.workerDel[olds[o]]) return;
+      if (moveAtt(o, olds[o], keep ? keep.name : '', clashes)) changed = true;
+    });
+    if (log.length || clashes.length) {
+      db.workerMergeLog.push({ id: 'wm' + Date.now() + Math.random().toString(36).slice(2, 6), at: Date.now(), workers: log, clashes: clashes });
+    }
+    try { if (typeof attSelectedWorker !== 'undefined' && db.workerAlias[attSelectedWorker]) attSelectedWorker = db.workerAlias[attSelectedWorker]; } catch (e) { }
+    return { changed: changed, merged: merged, clashes: clashes, rates: rates };
+  }
+  function report(r) {
+    if (r.merged) toast(r.merged + ' duplicate worker merged');
+    var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : rakha "' + c.kept + '", dusra "' + c.other + '"'; })
+      .concat(r.rates.map(function (c) { return c.name + ' · rate : rakha ' + c.kept + ', dusra ' + c.other; }))
+      .filter(function (s) { if (quiet[s]) return false; quiet[s] = 1; return true; });
+    if (L.length) setTimeout(function () { alert('Merge me ye entry alag-alag thi, ek baar check karein:\n\n' + L.slice(0, 30).join('\n') + (L.length > 30 ? '\n…aur ' + (L.length - 30) : '')); }, 300);
+  }
+  function rerender() {
+    var a = document.activeElement;
+    if ((a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || document.querySelector('.modal-backdrop:not(.closing)')) return;
+    try { render(); } catch (e) { }
+  }
+  function run() {
+    var r = dedupe();
+    if (r.changed) { try { dataVer++; } catch (e) { } save(); report(r); rerender(); }
+    return r;
+  }
+
+  /* ---- Firebase: thar_factory/workers_sync ---- */
+  function cloudOk() { try { return usable() && !!window.cloudDb && !isEmployeeMode && !window.__subMode; } catch (e) { return false; } }
+  function sorted(o) { var r = {}; Object.keys(o).sort().forEach(function (k) { var v = o[k]; r[k] = v && typeof v === 'object' ? sorted(v) : v; }); return r; }
+  function sigOf(s) {
+    var list = (s.workers || []).slice().sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
+    return JSON.stringify([list.map(sorted), sorted(obj(s.del)), sorted(obj(s.alias))]);
+  }
+  function localState() { maps(); return JSON.parse(JSON.stringify({ workers: db.workers, del: db.workerDel, alias: db.workerAlias })); }
+  /* union of cloud and phone: newer edit wins, only an explicit delete removes a worker */
+  function absorb(d) {
+    maps();
+    var before = sigOf(localState());
+    var cd = obj(d.del), ca = obj(d.alias);
+    Object.keys(cd).forEach(function (k) { if (!(db.workerDel[k] >= cd[k])) db.workerDel[k] = cd[k]; });
+    Object.keys(ca).forEach(function (k) {
+      var mine = db.workerAlias[k], theirs = ca[k];
+      if (!mine) db.workerAlias[k] = theirs;
+      else if (mine !== theirs) { var two = [mine, theirs].sort(); db.workerAlias[k] = two[0]; db.workerAlias[two[1]] = two[0]; }
+    });
+    flatten();
+    var pos = new Map(db.workers.map(function (w, i) { return [w.id, i]; }));
+    (d.workers || []).forEach(function (w) {
+      if (!w || !w.id) return;
+      if (!pos.has(w.id)) { db.workers.push(Object.assign({}, w)); pos.set(w.id, db.workers.length - 1); }
+      else if ((w._u || 0) > (db.workers[pos.get(w.id)]._u || 0)) db.workers[pos.get(w.id)] = Object.assign({}, w);
+    });
+    db.workers = db.workers.filter(function (w) { var t = db.workerDel[w.id]; return !(t && t >= (w._u || 0)); });
+    return sigOf(localState()) !== before;
+  }
+  async function push() {
+    if (pushing || !seenCloud || !cloudOk() || sigOf(localState()) === cloudSigW) return;
+    pushing = true;
+    try {
+      var ref = window.cloudDb.collection('thar_factory').doc(DOC), sent = null;
+      await window.cloudDb.runTransaction(async function (tx) {
+        var s = await tx.get(ref);
+        if (!cloudOk()) return;
+        if (s.exists) absorb(s.data() || {});
+        dedupe();
+        var st = localState(); sent = sigOf(st);
+        tx.set(ref, Object.assign(st, { lastUpdated: Date.now() }));
+      });
+      if (sent) { cloudSigW = sent; save(); rerender(); }
+    } catch (e) { console.error('worker sync push', e); }
+    finally { pushing = false; }
+  }
+  function stopListen() { if (unsub) { try { unsub(); } catch (e) { } unsub = null; } seenCloud = false; cloudSigW = null; }
+  function listen() {
+    if (unsub) return;
+    unsub = window.cloudDb.collection('thar_factory').doc(DOC).onSnapshot(function (s) {
+      if (s.metadata.fromCache || !cloudOk()) return;
+      var d = (s.exists && s.data()) || null;
+      var changed = d ? absorb(d) : false;
+      cloudSigW = d ? sigOf(d) : null; seenCloud = true;
+      var r = run();
+      if (changed && !r.changed) { try { dataVer++; } catch (e) { } save(); rerender(); }
+      push();
+    }, function (e) { console.error('worker sync', e); stopListen(); });
+  }
+
+  /* delete / restore from Recycle Bin must be remembered, else sync would bring the worker back */
+  var _del = window.delNow;
+  window.delNow = function (k, i) {
+    var r = _del.apply(this, arguments);
+    if (k === 'workers' && usable() && !db.workers.some(function (w) { return w.id === i; })) { maps(); db.workerDel[i] = Date.now(); save(); }
+    return r;
+  };
+  var _rt = window.restoreTrash;
+  window.restoreTrash = function (idv) {
+    var x = (db.trash || []).find(function (a) { return a.id === idv; });
+    if (x && x.sourceKey === 'workers' && x.record) { maps(); delete db.workerDel[x.record.id]; delete db.workerAlias[x.record.id]; x.record._u = Date.now(); }
+    return _rt.apply(this, arguments);
+  };
+  /* an edit made on this phone gets a time stamp so it wins over the older cloud copy */
+  document.addEventListener('submit', function (e) {
+    var f = e.target; if (!f || f.id !== 'masterForm' || f.dataset.key !== 'workers') return;
+    var wid = f.elements.id && f.elements.id.value; if (!wid) return;
+    setTimeout(function () { var w = db.workers.find(function (x) { return x.id === wid; }); if (w) { w._u = Date.now(); save(); run(); } }, 50);
+  }, true);
+
+  /* restore: merge duplicates before the page reloads */
+  var _mrd = window.mergeRD;
+  window.mergeRD = function () {
+    var n = _mrd.apply(this, arguments);
+    var r = dedupe();
+    if (r.changed) {
+      save();
+      var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : rakha "' + c.kept + '", dusra "' + c.other + '"'; });
+      if (L.length) alert('Merge me ye attendance alag thi, check karein:\n\n' + L.slice(0, 30).join('\n'));
+    }
+    return n;
+  };
+
+  window.__workerMerge = { dedupe: dedupe, absorb: absorb, resolve: resolve, run: run };
+  setInterval(function () {
+    try {
+      if (!usable()) return stopListen();
+      run();
+      if (cloudOk()) { listen(); push(); } else stopListen();
+    } catch (e) { console.error('worker merge', e); }
+  }, 3000);
 })();
 </script>
 </body>
