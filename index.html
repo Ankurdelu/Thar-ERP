@@ -1193,7 +1193,7 @@ function enterApp(role) {
   if (adm) { stopCloudListen(); startAdminListen(); } else { startCloudListen(); startSession(); }
   tab = 'home'; viewWorkId = null; workEditId = null; viewOrderId = null; orderEditId = null; orderDraft = null; window.moreSub = ''; U.sel = null;
   window.scrollTo(0, 0); render();
-  toast(adm ? 'Admin mode' : 'Employee view (read-only)');
+  if (!adm) toast('Employee view (read-only)');
 }
 function roleSwitch() {
   if (VIEWAS) return exitViewAs();
@@ -1652,7 +1652,7 @@ async function cloudPushOnce() {
   };
   let metaJson = JSON.stringify(meta);
   if (metaJson.length > 300000 && new Blob([metaJson]).size > 950000) {
-    console.warn('Cloud sync: attendance too large for meta_info, not synced'); toast('Attendance cloud par save NAHI hui (size limit). Backup button dabayein.'); delete meta.attendance; metaJson = JSON.stringify(meta);
+    console.warn('Cloud sync: attendance too large for meta_info, not synced'); toast('Attendance was NOT saved to the cloud (size limit). Press the Backup button.'); delete meta.attendance; metaJson = JSON.stringify(meta);
   }
   const metaSig = cloudHash(metaJson);
   if (!ops.length && metaSig === cloudSig.meta) return;                      // nothing changed → zero writes
@@ -1784,7 +1784,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.154';
+const APP_VER = 'V1.0.155';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -2995,13 +2995,13 @@ function prDoneDate(w) {               // date used when pcs have no carpenter b
 function prPortions(w, type) {         // -> array (same order as splitsOf(w,type)) of [{q, date}] portions
   const fb = prDoneDate(w), byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
   const pool = splitsOf(w, 'carpenter').filter(c => Number(c.done) > 0).map(c => ({ q: Number(c.done), date: String(c.date || '').slice(0, 10) || fb, owner: prNorm(c.link), kind: 'c' })).sort(byDate);
-  const assign = (splits, src, passes) => {
+  const assign = (splits, src, passes, by) => {
     const res = splits.map(() => []), need = splits.map(sp => Number(sp.done) || 0);
     passes.forEach(ok => splits.forEach((sp, i) => {
       for (const t of src) {
         if (need[i] <= 0) break;
         if (!(t.q > 0) || !ok(sp, t)) continue;
-        const g = Math.min(t.q, need[i]); t.q -= g; need[i] -= g; res[i].push({ q: g, date: t.date });
+        const g = Math.min(t.q, need[i]); t.q -= g; need[i] -= g; res[i].push({ q: g, date: t.date, by: by ? by(sp, t) : '' });
       }
     }));
     splits.forEach((sp, i) => { if (need[i] > 0) res[i].push({ q: need[i], date: fb }); });
@@ -3013,9 +3013,11 @@ function prPortions(w, type) {         // -> array (same order as splitsOf(w,typ
   if (type === 'polish') return polRes;
   // Sanding: same person as polish -> same dates; sanding-only people -> polish contractor's dates; rest -> carpenter balance dates
   const src = [];
-  pol.forEach((sp, i) => polRes[i].forEach(t => src.push({ q: t.q, date: t.date, owner: prNorm(sp.name), kind: 'p' })));
+  pol.forEach((sp, i) => polRes[i].forEach(t => src.push({ q: t.q, date: t.date, owner: prNorm(sp.name), from: prNorm(sp.link), pname: sp.name, kind: 'p' })));
+  const one = new Set(splitsOf(w, 'sanding').map(sp => prNorm(sp.name)).filter(Boolean)).size === 1;
   src.sort(byDate); pool.forEach(t => src.push(t));
-  return assign(splitsOf(w, 'sanding'), src, [(sp, t) => t.kind === 'p' && t.owner === prNorm(sp.name), (sp, t) => t.kind === 'p', () => true]);
+  return assign(splitsOf(w, 'sanding'), src, [(sp, t) => t.kind === 'p' && t.from === prNorm(sp.name), (sp, t) => t.kind === 'p' && !t.from && t.owner === prNorm(sp.name), (sp, t) => t.kind === 'p' && !t.from, (sp, t) => !t.from],
+    (sp, t) => t.kind === 'p' && (t.from === prNorm(sp.name) || (!t.from && one)) ? t.pname : '');
 }
 function prCollect(A, type) {
   const wood = type === 'woodSupplier', reg = new Map(), codes = new Map(), rows = [], unreg = new Map();
@@ -3048,8 +3050,8 @@ function prCollect(A, type) {
     splitsOf(w, type).forEach((sp, si) => {
       const q = Number(sp.done) || 0, p = resolve(sp.name);
       if (!p) { if (String(sp.name || '').trim()) note(sp.name, q); return; }
-      const mk = (qq, dd) => rows.push({ ...base, key: p.key, date: dd, alloc: qq, done: qq, cbm: total ? cbmT * qq / total : 0, source: sp.supplier || '', link: sp.link || '', stDone: total > 0 && stg(w, type).done >= total });
-      if (PO) { const ps = PO[si]; if (ps && ps.length) ps.forEach(t => mk(t.q, t.date)); else mk(q, prDoneDate(w)); }
+      const mk = (qq, dd, by) => rows.push({ ...base, pby: by || '', key: p.key, date: dd, alloc: qq, done: qq, cbm: total ? cbmT * qq / total : 0, source: sp.supplier || '', link: sp.link || '', stDone: total > 0 && stg(w, type).done >= total });
+      if (PO) { const ps = PO[si]; if (ps && ps.length) ps.forEach(t => mk(t.q, t.date, t.by)); else mk(q, prDoneDate(w)); }
       else mk(q, String(sp.date || '').slice(0, 10));
     });
   });
@@ -3248,7 +3250,7 @@ function prEntryCard(r) {
     : `<div class="qty3"><div><small>ALLOCATED</small><b>${prQ(r.alloc)}</b></div><div><small>COMPLETED</small><b style="color:var(--green2)">${prQ(r.done)}</b></div><div><small>PENDING</small><b style="color:${pend ? 'var(--amber)' : 'var(--green2)'}">${prQ(pend)}</b></div></div><div class="small muted">Allocated ${prQ(r.alloc)} of total order qty ${prQ(r.total)} pcs · Completed volume: ${prC(r.cbm)} CBM</div>`;
   return `<div class="item wc ${r.complete ? 'ok' : ''}" style="cursor:pointer" onclick="viewWork('${r.workId}')">
     <div class="wc-top"><div class="wc-tae">${hl(r.tae || 'No TAE')}</div><div class="qchips">${r.buyer ? `<span class="pill blue">${hl(r.buyer)}</span>` : ''}${r.source ? `<span class="pill amber">${esc(r.source)}</span>` : ''}<span class="pill ${r.complete ? '' : 'red'}">${r.complete ? 'ENTRY COMPLETE' : 'ENTRY PENDING'}</span></div></div>
-    <div class="wc-g">${g('Sub Order', r.sub)}${g('Item Code', r.item)}${g('Item Name', r.itemName)}${g('Size', r.size)}${g('Date', r.date)}${r.via ? g('Carpenter', r.via) : ''}${r.link ? g('From Polish', r.link) : ''}${r.target ? g('Target', r.target) : ''}${W.woodSupplier ? g('Wood Supplier', W.woodSupplier) : ''}${nm('polish') ? g('Polish Contractor', nm('polish')) : ''}${nm('sanding') ? g('Sanding Contractor', nm('sanding')) : ''}</div>
+    <div class="wc-g">${g('Sub Order', r.sub)}${g('Item Code', r.item)}${g('Item Name', r.itemName)}${g('Size', r.size)}${g('Date', r.date)}${r.via ? g('Carpenter', r.via) : ''}${r.link ? g(PR.type === 'polish' ? 'From Sanding' : 'From Polish', r.link) : ''}${r.pby ? g('Polished By', r.pby) : ''}${r.target ? g('Target', r.target) : ''}${W.woodSupplier ? g('Wood Supplier', W.woodSupplier) : ''}${nm('polish') ? g('Polish Contractor', nm('polish')) : ''}${nm('sanding') ? g('Sanding Contractor', nm('sanding')) : ''}</div>
     ${qty}
     ${supply ? '' : `<div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>`}
   </div>`;
@@ -3270,11 +3272,12 @@ function prDetails(kind, enc, scope) {
   const val = decodeURIComponent(enc), A = getActiveDB(), R = prRange(), C = prData(A, PR.type), all = scope === 'all';
   const norm = s => String(s || '').trim() || 'Not specified';
   let rows = C.rows.filter(r => r.done > 0 && prIn(r, R) && (all || r.key === PR.person));
-  const titles = { buyer: 'Buyer', tae: 'TAE', item: 'Item Code', source: 'Source', month: 'Month', day: 'Date' };
+  const titles = { polby: 'Polished By', buyer: 'Buyer', tae: 'TAE', item: 'Item Code', source: 'Source', month: 'Month', day: 'Date' };
   if (kind === 'buyer' || kind === 'item') {
     if (all) rows = rows.filter(r => r.source !== 'Stage 3 Balance');
     rows = rows.filter(r => norm(kind === 'buyer' ? r.buyer : r.item) === val);
-  } else if (kind === 'tae') rows = rows.filter(r => (String(r.tae || '').trim() || 'No TAE') === val);
+  } else if (kind === 'polby') rows = rows.filter(r => (r.pby || 'Not specified / not polished') === val);
+  else if (kind === 'tae') rows = rows.filter(r => (String(r.tae || '').trim() || 'No TAE') === val);
   else if (kind === 'source') rows = rows.filter(r => norm(r.source) === val);
   else if (kind === 'month') rows = rows.filter(r => prValid(prDt(r)) && prDt(r).slice(0, 7) === val);
   else if (kind === 'day') rows = rows.filter(r => prDt(r) === val);
@@ -3308,6 +3311,7 @@ function daDetailPage() {
 var PRW = { buyer: '', tae: '', item: '' };
 function prWoodOrders(D) {
   const e = esc, bv = r => String(r.buyer || '').trim() || 'Not specified', iv = r => String(r.item || '').trim() || 'Not specified', tv = r => String(r.tae || '').trim() || 'No TAE';
+  const pv = r => r.pby || 'Not specified / not polished';
   const base = D.me.cur.filter(r => r.done > 0);
   const total = base.reduce((t, r) => t + r.done, 0);
   /* one list: name -> pieces, high to low; tap a row to open the full list of its entries */
@@ -3325,6 +3329,7 @@ function prWoodOrders(D) {
   const itemName = rs => { const x = rs.find(r => r.itemName); return x ? e(x.itemName) + ' · ' : ''; };
   if (!base.length) return '<div class="empty">No entries in this period. Entries without a target date show only in All Time.</div>';
   return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:18px">${prQ(total)} pcs</b><span class="small muted">Tap any row to open its full list</span></div>` +
+    (PR.type === 'sanding' ? list('POLISHED BY', 'polby', pv, rs => pl(cnt(rs, tv), 'TAE') + ' · ' + pl(cnt(rs, iv), 'item code')) : '') +
     list('BUYER', 'buyer', bv, rs => pl(cnt(rs, tv), 'TAE') + ' · ' + pl(cnt(rs, iv), 'item code')) +
     list('TAE', 'tae', tv, rs => e([...new Set(rs.map(bv))].join(', ')) + ' · ' + pl(cnt(rs, iv), 'item code')) +
     list('ITEM CODE', 'item', iv, rs => itemName(rs) + pl(cnt(rs, tv), 'TAE'));
@@ -3803,13 +3808,25 @@ function oldTaeDetailPage() {
 }
 function openWorkEntry() {  workEditId = null; viewWorkId = null; prevTab = 'home'; tab = 'work'; render(); window.scrollTo(0, 0); }
 
-function splitRowHtml(stage, name = '', qty = '', done = '0', date = '', link = '', polishNames = [], supplier = '') {
+function linkOpts(names, sel) {
+  const l = [...new Set([...names, sel].filter(Boolean))];
+  return '<option value="">Any/None</option>' + l.map(n => `<option value="${esc(n)}" ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+function syncLinkOptions() {
+  [['polish', 'sanding'], ['carpenter', 'polish']].forEach(([to, from]) => {
+    const names = [...document.querySelectorAll('#splits-' + from + ' .split-name')].map(e => e.value.trim());
+    document.querySelectorAll('#splits-' + to + ' select.split-link').forEach(sel => { const v = sel.value; sel.innerHTML = linkOpts(names, v); sel.value = v; });
+  });
+}
+document.addEventListener('change', e => { if (e.target.matches && e.target.matches('#splits-sanding .split-name, #splits-polish .split-name')) syncLinkOptions(); });
+function splitRowHtml(stage, name = '', qty = '', done = '0', date = '', link = '', polishNames = [], supplier = '', sandNames = null) {
   const listId = `dl-${stage}`;
   let linkHtml = '';
   if (stage === 'carpenter') {
       let opts = polishNames.map(n => `<option value="${esc(n)}" ${n===link?'selected':''}>${esc(n)}</option>`).join('');
       linkHtml = `<div class="field"><label>From Polish</label><select class="split-link"><option value="">Any/None</option>${opts}</select></div>`;
   }
+  if (stage === 'polish') linkHtml = `<div class="field"><label>From Sanding</label><select class="split-link">${linkOpts(sandNames || getSplitsFromDOM('sanding').map(s => s.name), link)}</select></div>`;
   const mainSup = (document.querySelector('#workForm [name=woodSupplier]')?.value || '').trim();
   const sameSup = stage === 'carpenter' && !!supplier && !!mainSup && prNorm(supplier) === prNorm(mainSup);
   if (stage === 'carpenter' && sameSup) supplier = mainSup;
@@ -3842,6 +3859,10 @@ document.addEventListener('input', e => {
   const v = e.target.value.trim();
   document.querySelectorAll('#workForm .split-samesup:checked').forEach(cb => { const sp = cb.closest('.split-row').querySelector('.split-supplier'); if (sp) sp.value = v; });
 });
+['pointerdown', 'mousedown'].forEach(ev => document.addEventListener(ev, e => {
+  const b = e.target.closest && e.target.closest('#workForm .quick-link, #workForm [onclick^="copySandingToPolish"]');
+  if (b && /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')) e.preventDefault();
+}, true));
 function addSplitRow(stage, name = '', qty = '', done = '0', date = '', link = '', supplier = '', focusSupplier = false) {
   const box = document.getElementById(`splits-${stage}`);
   if (!box) return;
@@ -3853,8 +3874,10 @@ function addSplitRow(stage, name = '', qty = '', done = '0', date = '', link = '
 function copySandingToPolish() {
     const sSplits = getSplitsFromDOM('sanding');
     const pBox = document.getElementById('splits-polish');
-    pBox.innerHTML = sSplits.map(s => splitRowHtml('polish', s.name, s.qty, 0, s.date)).join('');
+    const y = window.scrollY;
+    pBox.innerHTML = sSplits.map(s => splitRowHtml('polish', s.name, s.qty, 0, s.date, s.name, [], '', sSplits.map(x => x.name))).join('');
     updateSplitSummary('polish');
+    window.scrollTo(0, y);
     toast('Copied Sanding names and quantities to Polish.');
 }
 
@@ -4437,7 +4460,7 @@ function editWork(idv, preset) {
   const pN = splitsOf(x, 'polish').map(s => s.name).filter(Boolean);
   ['sanding', 'polish', 'carpenter'].forEach(k => {
     const box = document.getElementById('splits-' + k), sp = splitsOf(x, k); if (!box) return;
-    box.innerHTML = sp.length ? sp.map(r => splitRowHtml(k, r.name, r.qty, r.done, r.date, r.link, pN, r.supplier||'')).join('')
+    box.innerHTML = sp.length ? sp.map(r => splitRowHtml(k, r.name, r.qty, r.done, r.date, r.link, pN, r.supplier||'', splitsOf(x, 'sanding').map(s => s.name))).join('')
       : splitRowHtml(k, '', '', '0', '', '', pN);
   });
   if (f.elements.needsRepair) { f.elements.needsRepair.checked = !!x.needsRepair; if (x.needsRepair && f.elements.noRepair) f.elements.noRepair.checked = false; repSync(); syncRepairPartRows(repairPartsOf(x)); }
@@ -5671,7 +5694,8 @@ function rsEntry(r, w, type, name, sn) {
   const first = type === 'woodSupplier' ? (r.source === 'Wood Supply' ? 'Wood Supply' : 'Balance Supply' + (r.via ? ' via ' + e(r.via) : '')) : RS_STAGE[type];
   const others = ['sanding', 'polish', 'carpenter'].filter(k => k !== type).map(k => '<div class="oxl">' + RS_STAGE[k] + ' : <b>' + e(rsWho(w, k)) + '</b></div>').join('');
   const det = '<div class="oxb"><div class="oxh">' + first + '<span>' + prQ(r.done) + ' of ' + prQ(tot) + ' pcs done</span></div>' +
-    '<div class="oxl"><b>' + e(name) + '</b> — <b>' + prQ(r.done) + '</b> of ' + prQ(tot) + ' pcs done · ' + e(osxDate(r.date)) + (String(r.link || '').trim() ? ' (from Polish <b>' + e(String(r.link).trim()) + '</b>)' : '') + '</div></div>' +
+    '<div class="oxl"><b>' + e(name) + '</b> — <b>' + prQ(r.done) + '</b> of ' + prQ(tot) + ' pcs done · ' + e(osxDate(r.date)) + (String(r.link || '').trim() ? ' (from ' + (type === 'polish' ? 'Sanding' : 'Polish') + ' <b>' + e(String(r.link).trim()) + '</b>)' : '') + '</div>' +
+    (type === 'sanding' ? '<div class="oxl">Polished By : <b>' + e(r.pby || 'Not specified / not polished') + '</b></div>' : '') + '</div>' +
     '<div class="oxb"><div class="oxh">Status<span>' + (r.complete ? 'COMPLETE' : 'Pending ' + prQ(pend) + ' of ' + prQ(tot) + ' pcs') + '</span></div>' + others +
     (r.target ? '<div class="oxl">Target Date : <b>' + e(osxDate(r.target)) + '</b></div>' : '') + '</div>';
   const vend = type === 'woodSupplier' ? String(w.woodSupplier || '').trim() : [...new Set([String(r.source || '').trim(), String(w.woodSupplier || '').trim()].filter(Boolean))].join(' - ');
@@ -5876,7 +5900,9 @@ async function prPrintProfileSheet(asPng) {
   });
   const lab = RS_LAB.replace('@DET@', PR_LABEL[type] + ' Details');
   const head = rsHead('PRODUCTION PROFILE', 'Date : ' + e(osxDate(todayStr())), String(rows0.length), 'Name : ' + e(me.name), 'Completed : ' + prQ(me.qty) + ' pcs &nbsp;·&nbsp; Total CBM : ' + prC(me.cbm), e(PR_LABEL[type]) + ' &nbsp;·&nbsp; Rank ' + (D.rank ? '#' + D.rank + ' of ' + D.people.length : '—') + ' &nbsp;·&nbsp; Period : ' + e(R.label), e(no.slice(-9)), lab);
-  const note = 'Entries : ' + a.entries + ' · Active Days : ' + dn + ' · Avg pcs / active day : ' + (dn ? prQ(me.qty / dn) : 0) + ' · Highest single entry : ' + prQ(a.max) + ' pcs · Completion rate : ' + rate + '% · Pending now : ' + prQ(pend) + ' pcs · Last active : ' + e(prAgo(me.lastAll));
+  const pm = new Map(); if (type === 'sanding') rows0.forEach(r => { const k = r.pby || 'Not specified / not polished'; pm.set(k, (pm.get(k) || 0) + r.done); });
+  const polNote = pm.size ? '<b>Polished By : ' + [...pm].sort((x, y) => y[1] - x[1]).map(([k, q]) => e(k) + ' - ' + prQ(q) + ' pcs').join(', ') + '</b><br>' : '';
+  const note = polNote + 'Entries : ' + a.entries + ' · Active Days : ' + dn + ' · Avg pcs / active day : ' + (dn ? prQ(me.qty / dn) : 0) + ' · Highest single entry : ' + prQ(a.max) + ' pcs · Completion rate : ' + rate + '% · Pending now : ' + prQ(pend) + ' pcs · Last active : ' + e(prAgo(me.lastAll));
   const tail = rsTotal(rows0.reduce((t, r) => t + r.done, 0), rows0.reduce((t, r) => t + r.cbm, 0)) +
     '<tr class="ot"><td colspan="2"><b>Special Notes :</b></td><td colspan="7" class="oxs">' + note + (rows0.length >= 300 ? ' · (latest 300 entries)' : '') + '</td></tr>' + rsSig();
   return rsEmit([{ head, rows, tail, hdr }], 'Production Profile - ' + me.name + ' - ' + R.label, asPng);
@@ -6850,10 +6876,10 @@ body .item,body .card{backdrop-filter:none}
     const h = document.querySelector('.ax-hlogo .ax-mark');
     if (reduced()) { if (h) h.classList.remove('m-play'); return; }
     const R = role === 'admin' ? { k: 'admin', ic: '', t: 'Admin Access', n: 'Admin' } : window.__entering || (typeof ENTRY !== 'undefined' && ENTRY) ? { k: 'entry', ic: '', t: 'Entry Access', n: (ENTRY && ENTRY.name) || 'Entry' } : { k: 'emp', ic: '', t: (curUser && curUser.post) || 'Employee', n: (curUser && curUser.name) || 'Employee' };
-    document.body.insertAdjacentHTML('beforeend', `<div id="axSplash" data-role="${R.k}" aria-hidden="true"><div class="axs-rings"><i></i><i></i><i></i></div>${axMark('m-play')}<div class="axs-hi">Welcome</div><div class="axs-t">${esc(R.n)}</div><div class="axs-role">${R.ic} ${esc(R.t)}</div><div class="axs-bar"><b></b></div></div>`);
+    document.body.insertAdjacentHTML('beforeend', `<div id="axSplash" data-role="${R.k}" aria-hidden="true"><div class="axs-logo"><svg class="axs-frame" viewBox="0 0 100 100"><rect x="2" y="2" width="96" height="96" rx="26" pathLength="100"/></svg>${axMark('m-play')}</div><div class="axs-hi">Welcome</div><div class="axs-t">${esc(R.n)}</div><div class="axs-role">${R.ic} ${esc(R.t)}</div><div class="axs-bar"><b></b></div></div>`);
     const sp = document.getElementById('axSplash');
-    setTimeout(() => { sp.classList.add('out'); document.body.classList.add('axs-reveal'); if (h) { h.classList.remove('m-play'); void h.getBoundingClientRect(); h.classList.add('m-play'); } }, 1300);
-    setTimeout(() => { sp.remove(); document.body.classList.remove('axs-reveal'); }, 2050);
+    setTimeout(() => { sp.classList.add('out'); document.body.classList.add('axs-reveal'); if (h) h.classList.remove('m-play'); }, 1500);
+    setTimeout(() => { sp.remove(); document.body.classList.remove('axs-reveal'); }, 2200);
   }
   const _enter = window.enterApp;
   if (typeof _enter === 'function') window.enterApp = function (role) { try { pendStop(); } catch (e) {} const r = _enter.apply(this, arguments); try { axSplash(role); } catch (e) {} return r; };
@@ -7782,6 +7808,22 @@ body .btn.xok{background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,2
 #axSplash.out{opacity:0;transform:scale(1.18);filter:blur(6px);transition:opacity .5s ease,transform .6s cubic-bezier(.4,0,.2,1),filter .5s ease}
 body.axs-reveal .top,body.axs-reveal #app{animation:axsRise .7s cubic-bezier(.22,1,.36,1) both}
 @keyframes axsRise{from{opacity:0;transform:translateY(34px) scale(.97)}to{opacity:1;transform:none}}
+#axSplash{background:var(--bg);gap:12px}
+#axSplash .axs-logo{position:relative;width:104px;height:104px;display:flex;align-items:center;justify-content:center;margin-bottom:8px}
+#axSplash .axs-logo .ax-mark{width:80px;height:80px}
+#axSplash .axs-logo>.axs-frame{position:absolute;inset:0;width:100%;height:100%;fill:none}
+#axSplash .axs-logo>.axs-frame rect{stroke:var(--text);stroke-width:1.5;stroke-dasharray:100;stroke-dashoffset:100;animation:axsDraw .9s ease-in-out .15s both}
+@keyframes axsDraw{from{opacity:0}8%{opacity:1}to{stroke-dashoffset:0}}
+#axSplash .axs-hi{color:var(--muted);font-size:11px}
+#axSplash .axs-t{color:var(--text);font-size:22px}
+#axSplash .axs-role{color:var(--muted);border:1px solid var(--line);background:var(--panel);font-size:11px;padding:6px 14px}
+#axSplash .axs-bar{width:104px;height:2px;background:var(--line)}
+#axSplash .axs-bar b{background:var(--text);animation-duration:1.2s}
+#axSplash.out{transform:none;filter:none;transition:opacity .35s ease .22s}
+#axSplash::after{content:"";position:absolute;inset:0;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .22s ease}
+#axSplash.out::after{opacity:1}
+html[data-gfx="low"] #axSplash .axs-frame rect{stroke-dashoffset:0}
+html[data-gfx="low"] #axSplash .axs-bar b{transform:none}
 @media (prefers-reduced-motion:reduce){.pend-ico span,.pend-ico i,#axSplash *{animation-duration:.01ms!important}}
 </style>
 <style id="themeCSS">
@@ -11221,6 +11263,7 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.155: Polish rows have a "From Sanding" option; sanding profiles show which polish contractor polished their pieces; screen jump fix in Work Entry; new welcome animation; remaining alerts in English.
   V1.0.153: Mark Left / Re-activate / Left Dates now open their key-file confirmation properly (it used to close at once). Left names get their own Left List in Names & Custom Codes and in People Directory. A worker marked Left on a date is not listed for attendance on that date (All Present skips him, calendar shows Left). Saving a work entry for a name that was Left on the entry date shows a Check date warning.
   V1.0.152: version update.
   V1.0.151: Left now has dates. Mark Left asks the first day he is not working, Re-activate asks the day he is back, and Left Dates edits all periods (he can leave and return many times). Overall hides him on days he was away, shows him with an "Active only: date to date" warning when only part of the period was active, and this works for Carpenter, Sanding, Polish and Supplier.
@@ -15445,7 +15488,7 @@ body.light .toast.tk-warn,body.light .toast.tk-err{color:#dc2626!important;borde
     var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : rakha "' + c.kept + '", dusra "' + c.other + '"'; })
       .concat(r.rates.map(function (c) { return c.name + ' · rate : rakha ' + c.kept + ', dusra ' + c.other; }))
       .filter(function (s) { if (quiet[s]) return false; quiet[s] = 1; return true; });
-    if (L.length) setTimeout(function () { alert('Merge me ye entry alag-alag thi, ek baar check karein:\n\n' + L.slice(0, 30).join('\n') + (L.length > 30 ? '\n…aur ' + (L.length - 30) : '')); }, 300);
+    if (L.length) setTimeout(function () { alert('These entries were different during merge, please check them once:\n\n' + L.slice(0, 30).join('\n') + (L.length > 30 ? '\n…and ' + (L.length - 30) + ' more' : '')); }, 300);
   }
   function rerender() {
     var a = document.activeElement;
@@ -15546,7 +15589,7 @@ body.light .toast.tk-warn,body.light .toast.tk-err{color:#dc2626!important;borde
     if (r.changed) {
       save();
       var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : rakha "' + c.kept + '", dusra "' + c.other + '"'; });
-      if (L.length) alert('Merge me ye attendance alag thi, check karein:\n\n' + L.slice(0, 30).join('\n'));
+      if (L.length) alert('This attendance was different during merge, please check:\n\n' + L.slice(0, 30).join('\n'));
     }
     return n;
   };
