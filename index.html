@@ -1788,7 +1788,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.161';
+const APP_VER = 'V1.0.162';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -15713,5 +15713,14 @@ body.light .toast.tk-warn,body.light .toast.tk-err{color:#dc2626!important;borde
   }, 3000);
 })();
 </script>
+<style id="slipPrintFix">
+@media print{
+  :root,html,body,body.light{color-scheme:light!important}
+  @page{background:#fff}
+  html,body{background:#fff!important;min-height:0!important;height:auto!important}
+  body::before,body::after{content:none!important;display:none!important}
+  #printContainer .nb,#printContainer .nb *{font-family:Arial,Roboto,'Noto Sans',sans-serif!important;-webkit-text-fill-color:currentColor!important}
+}
+</style>
 </body>
 </html>
