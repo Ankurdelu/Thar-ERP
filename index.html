@@ -1788,7 +1788,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.160';
+const APP_VER = 'V1.0.161';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -2824,11 +2824,12 @@ function migrateOrder(o) {
   return { ...o, buyer: o.buyer || '', orderDate: o.orderDate || o.date || '', estDate: o.estDate || '',
     lines: [{ sub: '', itemCode: o.itemCode || '', material: mat, size: o.size || '', unit: 'Inch', qty: Number(o.qty || 0), damaged: 0, remark: '' }] };
 }
+function lineRcv(o, l) { return l.recQty != null && l.recQty !== '' ? Math.min(Number(l.recQty) || 0, Number(l.qty || 0)) : (o.receivedDate ? Number(l.qty || 0) : 0); }
 function orderStatus(o) {
   const L = o.lines || [], total = L.reduce((t, l) => t + Number(l.qty || 0), 0), dmg = L.reduce((t, l) => t + Number(l.damaged || 0), 0);
-  const rec = !!o.receivedDate; let late = false, daysLate = 0;
+  const rec = !!o.receivedDate, rcv = L.reduce((t, l) => t + lineRcv(o, l), 0); let late = false, daysLate = 0;
   if (!rec && o.estDate) { const d = Math.round((new Date(todayStr()) - new Date(o.estDate)) / 864e5); if (d > 0) { late = true; daysLate = d; } }
-  return { rec, total, dmg, late, daysLate, n: L.length };
+  return { rec, total, dmg, late, daysLate, n: L.length, rcv, pend: Math.max(total - rcv, 0), part: !rec && rcv > 0 };
 }
 
 let prevTab = 'home', homeOpen = '', orderEditId = null, orderDraft = null, viewOrderId = null;
@@ -4586,7 +4587,7 @@ function viewOrder(idv) {
   viewOrderId = idv; tab = 'orderView'; render(); window.scrollTo(0, 0);
 }
 function backFromOrder() { viewOrderId = null; tab = (['orders', 'orderView'].includes(prevTab) ? 'orderList' : prevTab) || 'home'; render(); window.scrollTo(0, 0); }
-function receiveOrder(idv) { const o = curDB().orders.find(a => a.id === idv); if (!o) return; o.receivedDate = todayStr(); touch('orders', o); save(); render(); toast('Marked as received today.'); }
+function receiveOrder(idv) { const o = curDB().orders.find(a => a.id === idv); if (!o) return; const t = todayStr(); (o.lines || []).forEach(l => { if (lineRcv(o, l) < Number(l.qty || 0)) { l.recQty = Number(l.qty || 0); l.recDate = t; } }); o.receivedDate = t; touch('orders', o); save(); render(); toast('Marked as received today.'); }
 function reorderFind(q0raw) {
   const q0 = cleanTae(q0raw).toLowerCase().replace(/\s+/g, '');
   if (!q0 || q0.length < 3) return null;
@@ -4643,8 +4644,8 @@ function groupLines(lines) {
   const out = [];
   (lines || []).forEach(l => {
     const last = out[out.length - 1];
-    if (last && last.sub === (l.sub || '') && last.itemCode === (l.itemCode || '')) last.rows.push(l);
-    else out.push({ sub: l.sub || '', itemCode: l.itemCode || '', rows: [l] });
+    if (last && last.sub === (l.sub || '') && last.itemCode === (l.itemCode || '')) { last.rows.push(l); if (!last.rdate && l.recDate) last.rdate = l.recDate; }
+    else out.push({ sub: l.sub || '', itemCode: l.itemCode || '', rdate: l.recDate || '', rows: [l] });
   });
   return out;
 }
@@ -4660,6 +4661,7 @@ function matRowHtml(l) {
       <div class="field"><label>Quantity (pc)</label><input class="ol-qty" type="number" min="1" step="any" value="${esc(l.qty || '')}" placeholder="${l.hint ? esc(l.hint) : 'not needed if Damage filled'}"></div>
       <div class="field"><label>Damage / Broken Qty</label><input class="ol-dmg" type="number" min="0" step="any" value="${Number(l.damaged) > 0 ? esc(l.damaged) : ''}" placeholder="0"></div>
     </div>
+    <div class="field"><label>Received Qty (pc)</label><input class="ol-rcv" type="number" min="0" step="any" value="${Number(l.recQty) > 0 && Number(l.recQty) < Number(l.qty || 0) ? esc(l.recQty) : ''}" placeholder="blank = all received (when date is set)"></div>
     <div class="field"><label>Remark (optional)</label><input class="ol-rem" type="text" value="${esc(l.remark || '')}" placeholder="e.g. Size as per Farma"></div>
     <button type="button" class="btn smallbtn danger" onclick="removeMatRow(this)">× Remove this material</button>
   </div>`;
@@ -4672,6 +4674,7 @@ function itemBlockHtml(b) {
       <div class="field"><label>Sub Order</label><input class="ol-sub" data-sub="1" type="text" value="${esc(b.sub || 'TAE/')}"></div>
       <div class="field"><label>Item Code</label><input class="ol-code" type="text" value="${esc(b.itemCode || '')}"></div>
     </div>
+    <div class="field"><label>Received Date (this Sub Order)</label><div style="display:flex;gap:8px"><input class="ol-rdate" type="date" value="${esc(b.rdate || '')}" style="flex:1;min-width:0"><button type="button" class="btn smallbtn" onclick="const i=this.parentElement.querySelector('input');i.value='${todayStr()}'">${'Today'}</button></div></div>
     <div class="ol-re hidden" style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin:8px 0;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)"><span class="small"></span><button type="button" class="btn smallbtn blue" onclick="fillBlockReorder(this)">Fill details</button></div>
     <div class="mats">${rows.map(matRowHtml).join('')}</div>
     <div class="actions"><button type="button" class="btn smallbtn blue" onclick="addMatRow(this)">＋ Add Order Line (more material)</button><button type="button" class="btn smallbtn danger" onclick="removeItemBlock(this)">× Remove Item</button></div>
@@ -4716,8 +4719,8 @@ function ordersPage() {
       </div>
       <div class="stage-box" style="border-left:4px solid var(--green)">
         <h4>Received</h4>
-        ${dateField('Received Date', 'receivedDate', x.receivedDate || '')}
-        <p class="small muted">Fill Received Date when goods arrive. If glass, marble or iron strip arrive broken, enter Damage / Broken Qty on that line.</p>
+        ${dateField('Received Date (all remaining)', 'receivedDate', (x.lines || []).some(l => l.recDate) ? '' : (x.receivedDate || ''))}
+        <p class="small muted">Each Sub Order above has its own Received Date. If only some pieces came, enter Received Qty on that material and the rest stays pending. Fill this date to mark everything still pending (including the balance of partial ones) as received on that date. Broken pieces: enter Damage / Broken Qty on that line.</p>
       </div>
       ${field('Notes (optional)', 'notes', x.notes || '', 'text')}
       <button class="btn primary" style="width:100%">${orderEditId ? '✓ Update Order' : '✓ Save Order'}</button>
@@ -4730,8 +4733,8 @@ function orderCard(o) {
   const L = o.lines || [];
   const prev = L.slice(0, 3).map(l => `<div class="small muted">${cleanTae(l.sub) ? hl(cleanTae(l.sub)) + ' · ' : ''}${hl(l.itemCode || '—')} · ${hl(l.material || '')} · ${esc(l.size || '')}${l.size && l.unit === 'Cm' ? ' cm' : ''} · <b>${esc(l.qty)} pc</b>${Number(l.damaged) > 0 ? ` <span style="color:var(--red)">· ${esc(l.damaged)} damaged</span>` : ''}</div>`).join('') + (L.length > 3 ? `<div class="small muted">+ ${L.length - 3} more line(s)</div>` : '');
   return `<div class="item wc ${s.rec && !s.late ? 'ok' : ''} ${isHit(o) ? 'hit' : ''}" style="cursor:pointer" onclick="viewOrder('${o.id}')">
-    <div class="wc-top"><div class="wc-tae">${hl(o.supplier || 'Supplier')}</div><div class="qchips">${o.buyer ? `<span class="pill blue">${hl(o.buyer)}</span>` : ''}${s.late ? `<span class="pill red">Late ${s.daysLate}d</span>` : ''}${s.dmg ? `<span class="pill amber">Damage ${s.dmg}</span>` : ''}${o.reorderOf ? '<span class="pill blue">Re-order</span>' : ''}<span class="pill ${s.rec ? '' : 'amber'}">${s.rec ? 'RECEIVED' : 'PENDING'}</span></div></div>
-    <div class="wc-g">${g('TAE', o.orderNo)}${g('Order Date', o.orderDate)}${g('Est. Receive', o.estDate)}${g('Received', o.receivedDate || 'Pending')}</div>
+    <div class="wc-top"><div class="wc-tae">${hl(o.supplier || 'Supplier')}</div><div class="qchips">${o.buyer ? `<span class="pill blue">${hl(o.buyer)}</span>` : ''}${s.late ? `<span class="pill red">Late ${s.daysLate}d</span>` : ''}${s.dmg ? `<span class="pill amber">Damage ${s.dmg}</span>` : ''}${o.reorderOf ? '<span class="pill blue">Re-order</span>' : ''}<span class="pill ${s.rec ? '' : 'amber'}">${s.rec ? 'RECEIVED' : s.part ? 'PARTIAL' : 'PENDING'}</span></div></div>
+    <div class="wc-g">${g('TAE', o.orderNo)}${g('Order Date', o.orderDate)}${g('Est. Receive', o.estDate)}${g('Received', o.receivedDate || (s.part ? s.rcv + ' of ' + s.total + ' pc' : 'Pending'))}</div>
     ${prev}
   </div>`;
 }
@@ -4747,7 +4750,7 @@ function orderViewPage() {
     const sub = cleanTae(l.sub) || x.orderNo;
     if (sub !== cs) { html += `<div style="margin-top:12px;font-weight:900;color:var(--blue)">${hl(x.buyer || '')} &nbsp;${hl(sub)}</div>`; cs = sub; cc = null; }
     if (l.itemCode !== cc) { html += `<div class="small muted" style="margin:4px 0">Item Code = <b style="color:var(--text)">${hl(l.itemCode || '—')}</b></div>`; cc = l.itemCode; }
-    html += `<div class="drow"><span>${hl(l.material || '—')}${l.remark ? ` <small>⇒ ${esc(l.remark)}</small>` : ''}</span><b style="text-align:right">${esc(l.size || '—')}${l.size && l.unit === 'Cm' ? ' cm' : ''} · ${esc(l.qty)} pc${Number(l.damaged) > 0 ? `<br><small style="color:var(--red)">Damaged ${esc(l.damaged)} pc</small>` : ''}</b></div>`;
+    html += `<div class="drow"><span>${hl(l.material || '—')}${l.remark ? ` <small>⇒ ${esc(l.remark)}</small>` : ''}</span><b style="text-align:right">${esc(l.size || '—')}${l.size && l.unit === 'Cm' ? ' cm' : ''} · ${esc(l.qty)} pc${Number(l.damaged) > 0 ? `<br><small style="color:var(--red)">Damaged ${esc(l.damaged)} pc</small>` : ''}${(() => { const rc = lineRcv(x, l), q = Number(l.qty || 0), dt = l.recDate || x.receivedDate || ''; return rc >= q ? `<br><small style="color:var(--green2)">Received${dt ? ' ' + esc(dt) : ''}</small>` : rc > 0 ? `<br><small style="color:var(--amber)">Received ${rc} of ${q} · ${q - rc} pending${dt ? ' · ' + esc(dt) : ''}</small>` : `<br><small style="color:var(--amber)">Pending</small>`; })()}</b></div>`;
   });
   return `<section class="card" style="padding:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><button class="btn smallbtn" onclick="backFromOrder()">← Back</button><span class="small muted">Order Record</span></div>
@@ -4756,7 +4759,7 @@ function orderViewPage() {
       <h2 style="margin:10px 0 2px;font-size:22px">${hl(x.supplier || 'Supplier')}</h2><div style="font-weight:700">${hl(x.orderNo || '—')}</div><div class="small muted">Buyer: ${esc(x.buyer || '—')}</div></div></div>
     <div class="kpis">${kp('LINES', s.n)}${kp('TOTAL PCS', s.total)}${kp('DAMAGED', s.dmg, s.dmg ? 'var(--red)' : '')}${kp('RECEIVED', s.rec ? 'Yes' : 'No', s.rec ? 'var(--green2)' : 'var(--amber)')}</div>
     <div class="actions">${!isEmployeeMode ? `<button class="btn primary smallbtn" onclick="editOrder('${x.id}')">✎ Edit</button>${!s.rec ? `<button class="btn smallbtn" onclick="receiveOrder('${x.id}')">✓ Mark Received</button>` : ''}${s.dmg ? `<button class="btn amber smallbtn" onclick="replaceDamage('${x.id}')">↻ Re-order Damage</button>` : ''}` : ''}<button class="btn blue smallbtn" onclick="printOrders(['${x.id}'])">PDF</button><button class="btn blue smallbtn" onclick="showOrderPNG(['${x.id}'])">Save PNG</button>${!isEmployeeMode ? `<button class="btn danger smallbtn" onclick="del('orders','${x.id}')">Delete</button>` : ''}</div>
-    <div class="dsec"><h4>Dates</h4>${row('Order Date', esc(x.orderDate || '—'))}${row('Estimated Receive', esc(x.estDate || '—'))}${row('Received', x.receivedDate ? esc(x.receivedDate) : '<span style="color:var(--amber)">Pending</span>')}</div>
+    <div class="dsec"><h4>Dates</h4>${row('Order Date', esc(x.orderDate || '—'))}${row('Estimated Receive', esc(x.estDate || '—'))}${row('Received', x.receivedDate ? esc(x.receivedDate) : s.part ? `<span style="color:var(--amber)">Partial · ${s.rcv} of ${s.total} pc received · ${s.pend} pending</span>` : '<span style="color:var(--amber)">Pending</span>')}</div>
     <div class="dsec"><h4>Order Lines</h4>${html || '<small class="muted">No lines.</small>'}</div>
     ${x.notes ? `<div class="dsec"><h4>Notes</h4>${esc(x.notes)}</div>` : ''}
   </section>`;
@@ -6219,8 +6222,9 @@ const orderInput = document.querySelector('#workForm [name="orderNo"]');
       e.preventDefault(); const A = curDB(); 
       const g = n => (of.elements[n]?.value || '').trim();
       if (!normT(g('orderNo'))) return toast('Enter TAE number');
-      const lines = [];
+      const lines = []; let bad = '';
       of.querySelectorAll('#orderLines .oline').forEach(blk => {
+        const rdate = blk.querySelector('.ol-rdate')?.value || '';
         const sub = cleanTae(blk.querySelector('.ol-sub')?.value), itemCode = (blk.querySelector('.ol-code')?.value || '').trim();
         blk.querySelectorAll('.mrow').forEach(r => {
           const v = c => (r.querySelector(c)?.value || '').trim();
@@ -6228,13 +6232,20 @@ const orderInput = document.querySelector('#workForm [name="orderNo"]');
           if (!(l.qty > 0) && l.damaged > 0) l.qty = l.damaged;   /* Damage qty entered: Quantity not needed */
           if (r.dataset.rq && !(l.qty > 0)) return;
           if (r.dataset.rq && !l.remark) l.remark = 'Re-order';
+          const rq = v('.ol-rcv'); if (r.dataset.rq) l.remark = l.remark || 'Re-order';
+          if (rq !== '' && Number(rq) < 0) { bad = 'Received qty cannot be negative.'; }
+          if (rq !== '' && !rdate && Number(rq) > 0) { bad = 'Set the Received Date for ' + (sub || 'this sub order') + ' (it has Received Qty).'; }
+          if (rq !== '' && Number(rq) > l.qty) { bad = 'Received qty cannot be more than ordered qty (' + (sub || l.material) + ').'; }
+          l.recQty = rq !== '' ? Number(rq) : (rdate ? l.qty : 0); l.recDate = l.recQty > 0 ? rdate : '';
           if (l.itemCode || l.material || l.qty) lines.push(l);
         });
       });
+      if (bad) return toast(bad);
+      { const td = g('receivedDate'); if (td) lines.forEach(l => { if (!(Number(l.recQty || 0) >= l.qty)) { l.recQty = l.qty; l.recDate = td; } }); }
       if (!lines.length) return toast(of.dataset.reorderOf ? 'Enter the quantity for at least one material.' : 'Add at least one order line.');
       if (lines.some(l => !l.itemCode || !l.material || !(l.qty > 0))) return toast('Each line needs Item Code, Material and Quantity (or Damage qty).');
       if (lines.some(l => l.damaged > l.qty)) return toast('Damage qty cannot exceed ordered qty.');
-      const o = { supplier: g('supplier'), buyer: g('buyer'), orderNo: g('orderNo'), orderDate: g('orderDate'), estDate: g('estDate'), receivedDate: g('receivedDate'), notes: g('notes'), lines };
+      const o = { supplier: g('supplier'), buyer: g('buyer'), orderNo: g('orderNo'), orderDate: g('orderDate'), estDate: g('estDate'), receivedDate: lines.length && lines.every(l => Number(l.recQty || 0) >= l.qty) ? lines.map(l => l.recDate).sort().pop() : '', notes: g('notes'), lines };
       const ro = of.dataset.reorderOf; if (ro) o.reorderOf = ro; else if (orderEditId) { const old = A.orders.find(x => x.id === orderEditId); if (old && old.reorderOf) o.reorderOf = old.reorderOf; }
       if (orderEditId) { const i = A.orders.findIndex(x => x.id === orderEditId); if (i >= 0) { o.id = orderEditId; A.orders[i] = { ...A.orders[i], ...o }; } }
       else { o.id = id(); A.orders.push(o); }
@@ -11355,6 +11366,7 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.161: Orders: each Sub Order has its own Received Date and a Received Qty per material (partial receive, e.g. 300 of 400, shows 100 pending). The old order-level Received Date still marks every pending sub order as received.
   V1.0.160: Re-order option also appears for every extra item (Sub Order) added inside an order: type the Sub Order and a "Fill details from earlier order" button shows up.
   V1.0.159: Version update (no other change).
   V1.0.158: Order Send has a "Re-order by Sub Order" box: type the Sub Order and the supplier, buyer, TAE, item code, material and size are filled in, so only the quantity is needed. The new order is marked as a re-order of the old one.
