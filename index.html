@@ -1788,7 +1788,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.159';
+const APP_VER = 'V1.0.160';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -4587,22 +4587,49 @@ function viewOrder(idv) {
 }
 function backFromOrder() { viewOrderId = null; tab = (['orders', 'orderView'].includes(prevTab) ? 'orderList' : prevTab) || 'home'; render(); window.scrollTo(0, 0); }
 function receiveOrder(idv) { const o = curDB().orders.find(a => a.id === idv); if (!o) return; o.receivedDate = todayStr(); touch('orders', o); save(); render(); toast('Marked as received today.'); }
-function loadReorder() {
-  const inp = document.getElementById('reSub'), q0 = cleanTae(inp?.value).toLowerCase().replace(/\s+/g, '');
-  if (!q0) return toast('Enter a Sub Order number.');
-  const A = curDB(), hits = [];
-  [...A.orders].reverse().forEach(o => (o.lines || []).forEach(l => { const sb = cleanTae(l.sub).toLowerCase().replace(/\s+/g, ''); if (sb && (sb === q0 || sb.endsWith('/' + q0))) hits.push({ o, l }); }));
-  if (!hits.length) return toast('No order found for ' + inp.value.trim() + '.');
-  const first = hits[0], src = hits.filter(h => h.o.id === first.o.id), seen = new Set(), lines = [];
-  src.forEach(({ l }) => { const k = [l.itemCode, l.material, l.size, l.unit].join('|').toLowerCase(); if (seen.has(k)) return; seen.add(k);
-    const orderedAll = hits.filter(h => [h.l.itemCode, h.l.material, h.l.size].join('|').toLowerCase() === [l.itemCode, l.material, l.size].join('|').toLowerCase());
-    const dmg = orderedAll.reduce((t, h) => t + Number(h.l.damaged || 0), 0);
+function reorderFind(q0raw) {
+  const q0 = cleanTae(q0raw).toLowerCase().replace(/\s+/g, '');
+  if (!q0 || q0.length < 3) return null;
+  const hits = [];
+  [...curDB().orders].reverse().forEach(o => { if (o.id === orderEditId) return; (o.lines || []).forEach(l => { const sb = cleanTae(l.sub).toLowerCase().replace(/\s+/g, ''); if (sb && (sb === q0 || sb.endsWith('/' + q0))) hits.push({ o, l }); }); });
+  if (!hits.length) return null;
+  const first = hits[0], seen = new Set(), lines = [];
+  hits.filter(h => h.o.id === first.o.id).forEach(({ l }) => { const k = [l.itemCode, l.material, l.size, l.unit].join('|').toLowerCase(); if (seen.has(k)) return; seen.add(k);
+    const kk = [l.itemCode, l.material, l.size].join('|').toLowerCase(), dmg = hits.filter(h => [h.l.itemCode, h.l.material, h.l.size].join('|').toLowerCase() === kk).reduce((t, h) => t + Number(h.l.damaged || 0), 0);
     lines.push({ sub: cleanTae(l.sub), itemCode: l.itemCode, material: l.material, size: l.size, unit: l.unit, qty: '', damaged: 0, remark: '', rq: 1, hint: 'Ordered ' + l.qty + (dmg ? ', damaged ' + dmg : '') }); });
-  const f = document.getElementById('orderForm'), cur = n => (f?.elements[n]?.value || '').trim();
-  orderDraft = { supplier: first.o.supplier, buyer: first.o.buyer, orderNo: first.o.orderNo, orderDate: todayStr(), estDate: '', receivedDate: '', notes: '', lines, reorderOf: first.o.id, reorderSub: cleanTae(first.l.sub) };
-  orderEditId = null; render(); window.scrollTo(0, 0);
-  toast('Loaded ' + cleanTae(first.l.sub) + '. Enter quantity and Estimated Receive Date.');
+  return { first, lines };
 }
+function loadReorder() {
+  const inp = document.getElementById('reSub');
+  if (!cleanTae(inp?.value)) return toast('Enter a Sub Order number.');
+  const r = reorderFind(inp.value);
+  if (!r) return toast('No order found for ' + inp.value.trim() + '.');
+  orderDraft = { supplier: r.first.o.supplier, buyer: r.first.o.buyer, orderNo: r.first.o.orderNo, orderDate: todayStr(), estDate: '', receivedDate: '', notes: '', lines: r.lines, reorderOf: r.first.o.id, reorderSub: cleanTae(r.first.l.sub) };
+  orderEditId = null; render(); window.scrollTo(0, 0);
+  toast('Loaded ' + cleanTae(r.first.l.sub) + '. Enter quantity and Estimated Receive Date.');
+}
+function fillBlockReorder(btn) {
+  const blk = btn.closest('.oline'), f = document.getElementById('orderForm'), r = reorderFind(blk.querySelector('.ol-sub').value);
+  if (!r) return toast('No earlier order found for this Sub Order.');
+  blk.querySelector('.mats').innerHTML = r.lines.map(matRowHtml).join('');
+  const code = blk.querySelector('.ol-code'); if (code && !code.value.trim()) code.value = r.lines[0].itemCode || '';
+  [['supplier', r.first.o.supplier], ['buyer', r.first.o.buyer]].forEach(([n, v]) => { const e = f.elements[n]; if (e && !e.value.trim() && v) e.value = v; });
+  const t = f.elements.orderNo; if (t && !normT(t.value)) t.value = r.first.o.orderNo;
+  if (!f.dataset.reorderOf) f.dataset.reorderOf = r.first.o.id;
+  btn.closest('.ol-re').classList.add('hidden');
+  toast('Filled ' + r.lines.length + ' material(s). Enter quantity only.');
+  blk.querySelector('.ol-qty')?.focus();
+}
+let reT = null;
+document.addEventListener('input', e => {
+  if (!e.target.matches || !e.target.matches('#orderForm .ol-sub')) return;
+  clearTimeout(reT); reT = setTimeout(() => {
+    const blk = e.target.closest('.oline'), box = blk && blk.querySelector('.ol-re'); if (!box) return;
+    const r = reorderFind(e.target.value);
+    box.classList.toggle('hidden', !r);
+    if (r) box.querySelector('span').textContent = 'Earlier order found: ' + (r.first.o.supplier || '') + ' · ' + r.lines.length + ' material(s)';
+  }, 350);
+});
 function replaceDamage(idv) {
   const x = curDB().orders.find(a => a.id === idv); if (!x) return;
   const lines = (x.lines || []).filter(l => Number(l.damaged) > 0).map(l => ({ ...l, qty: Number(l.damaged), damaged: 0, remark: 'Damage' }));
@@ -4645,6 +4672,7 @@ function itemBlockHtml(b) {
       <div class="field"><label>Sub Order</label><input class="ol-sub" data-sub="1" type="text" value="${esc(b.sub || 'TAE/')}"></div>
       <div class="field"><label>Item Code</label><input class="ol-code" type="text" value="${esc(b.itemCode || '')}"></div>
     </div>
+    <div class="ol-re hidden" style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin:8px 0;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)"><span class="small"></span><button type="button" class="btn smallbtn blue" onclick="fillBlockReorder(this)">Fill details</button></div>
     <div class="mats">${rows.map(matRowHtml).join('')}</div>
     <div class="actions"><button type="button" class="btn smallbtn blue" onclick="addMatRow(this)">＋ Add Order Line (more material)</button><button type="button" class="btn smallbtn danger" onclick="removeItemBlock(this)">× Remove Item</button></div>
   </div>`;
@@ -11327,6 +11355,7 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.160: Re-order option also appears for every extra item (Sub Order) added inside an order: type the Sub Order and a "Fill details from earlier order" button shows up.
   V1.0.159: Version update (no other change).
   V1.0.158: Order Send has a "Re-order by Sub Order" box: type the Sub Order and the supplier, buyer, TAE, item code, material and size are filled in, so only the quantity is needed. The new order is marked as a re-order of the old one.
   V1.0.157: Overall ranking shows the total pcs for the selected period (All Time or the chosen date) beside the Ranking heading.
