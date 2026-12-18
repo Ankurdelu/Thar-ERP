@@ -1807,7 +1807,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.183';
+const APP_VER = 'V1.0.185';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -8499,6 +8499,7 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
   window.authShow = function (step) { if (step !== 'entryLogin') window.__subLoginMode = false; return _auth.apply(this, arguments); };
   window.subLoginShow = function () { window.__subLoginMode = true; _auth.call(window, 'entryLogin'); setTimeout(patchForm, 60); setTimeout(patchForm, 400); };
 
+  window.__enterSub = enterSub;
   window.subLogin = async function () {
     var u = ($('enUser') && $('enUser').value || '').trim(), p = ($('enPass') && $('enPass').value) || '';
     if (!u) return authBad(['enUser'], 'Enter username'); if (!p) return authBad(['enPass'], 'Enter password');
@@ -8516,6 +8517,7 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
   };
 
   function enterSub(a) {
+    window.__subName = a.name; window.__enterSub = enterSub;
     window.__subMode = true; window.__subId = a.id; window.__subLoginMode = false; window.__mkOk = true;
     curUser = null; document.body.classList.add('sub');
     try { enterApp('admin'); } catch (e) { console.error(e); }
@@ -11402,6 +11404,8 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.185: English check: the worker-merge warning no longer uses Hinglish words; Assistant chat titles and example replies are always English.
+  V1.0.184: Refresh keeps Sub-Admin and Entry accounts logged in too; if a session cannot be restored the login screen now says why.
   V1.0.183: Data Analysis is hidden from User / Entry accounts. Settings > Cloud Sync (Firebase): live online/offline status, how many items are still waiting to upload, "Upload all current data now" and "Compare with Firebase".
   V1.0.182: Everything syncs between all Admin devices: AI API keys / saved AIs, Assistant chats, Google Drive Client ID and other settings, Contractors (Sanding / Polish / Carpenter), Suppliers, Advances and custom names. A new device can no longer overwrite the cloud with its empty defaults. AI keys are also kept inside the backup file.
   V1.0.181: Refresh no longer sends you back to the login screen (same tab stays logged in; Logout still locks everything). Text on Windows PC is lighter and sharper (Segoe UI Black replaced by Bold).
@@ -11926,7 +11930,7 @@ const LIVE_RULES = '\n\nLIVE VOICE CALL MODE (this overrides every style rule ab
   + '(3) You are a warm general companion first: chat about anything (daily talk, advice, general knowledge, jokes, opinions). Use the factory tools ONLY when the user clearly asks about factory data (orders, TAE numbers, quantities, repairs, attendance, CBM). Do not steer every chat back to the factory. '
   + '(4) Speech recognition makes mistakes: it may write Hinglish as odd Hindi words, repeat words, or garble names. Quietly work out what the person most likely meant from context and just answer that. Never mention transcription errors and never ask whether a word is a worker name unless it is clearly a factory question. Only if nothing is understandable say a short natural "Sorry, ek baar phir bolna?". '
   + '(5) No stiff openers like "Sure" or "Certainly", do not repeat the question back, do not list options. A greeting gets one warm short greeting back. Keep the flow of a real conversation and remember what was said earlier in this call. '
-  + '(6) Data changes still need confirmation as before, but say it conversationally, for example "Maine preview bana diya hai, confirm bol do".';
+  + '(6) Data changes still need confirmation as before, but say it conversationally, for example "I have prepared the preview. Please confirm to save it".';
 function sys() { return sys0() + (live ? LIVE_RULES : ''); }
 async function llm(msgs, tools, ac) {
   const c = window.__llmCfg && window.__llmCfg(); if (!c) throw new Error('NOKEY');
@@ -12023,7 +12027,7 @@ async function go(voice) {
 }
 /* titles: instant heuristic from intent + TAE ref, then upgraded by the model (if a key exists) */
 function heur(t) { const m = t.match(/tae\W*\d+(?:\W+\d+)?/i), k = /delete|hata|remove|हटा/i.test(t) ? 'Delete' : /repair/i.test(t) ? 'Repair' : /order/i.test(t) ? 'Order' : /qty|quantity|change|update|badal|add|kar ?do|मात्रा/i.test(t) ? 'Update' : ''; return m ? (k || 'Check') + ' · ' + m[0].toUpperCase().replace(/\W+/g, '/') : t.replace(/\s+/g, ' ').slice(0, 38); }
-async function smartTitle() { const s = S; if (!s || !s.titleAuto || s.smart || s.messages.filter(m => m.role === 'assistant').length < 1) return; s.smart = 1; try { const tac = new AbortController(); setTimeout(() => tac.abort(), 20000); const m = await llm([{ role: 'system', content: 'Reply with ONLY a concise chat title (max 5 words, same language as the user, no quotes).' }, { role: 'user', content: s.messages.find(x => x.role === 'user').text.slice(0, 300) }], null, tac); const t = String(m.content || '').replace(/["\n]/g, '').trim().slice(0, 48); if (t && s.titleAuto) { s.title = t; save(); draw(); } } catch (e) { } }
+async function smartTitle() { const s = S; if (!s || !s.titleAuto || s.smart || s.messages.filter(m => m.role === 'assistant').length < 1) return; s.smart = 1; try { const tac = new AbortController(); setTimeout(() => tac.abort(), 20000); const m = await llm([{ role: 'system', content: 'Reply with ONLY a concise chat title (max 5 words, always in plain English, no quotes).' }, { role: 'user', content: s.messages.find(x => x.role === 'user').text.slice(0, 300) }], null, tac); const t = String(m.content || '').replace(/["\n]/g, '').trim().slice(0, 48); if (t && s.titleAuto) { s.title = t; save(); draw(); } } catch (e) { } }
 
 /* ---------- 6. VOICE v2 ----------
    Two different things, kept clearly apart:
@@ -15638,8 +15642,8 @@ body.light .toast.tk-warn,body.light .toast.tk-err{color:#dc2626!important;borde
   }
   function report(r) {
     if (r.merged) toast(r.merged + ' duplicate worker merged');
-    var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : rakha "' + c.kept + '", dusra "' + c.other + '"'; })
-      .concat(r.rates.map(function (c) { return c.name + ' · rate : rakha ' + c.kept + ', dusra ' + c.other; }))
+    var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : kept "' + c.kept + '", other "' + c.other + '"'; })
+      .concat(r.rates.map(function (c) { return c.name + ' · rate : kept ' + c.kept + ', other ' + c.other; }))
       .filter(function (s) { if (quiet[s]) return false; quiet[s] = 1; return true; });
     if (L.length) setTimeout(function () { alert('These entries were different during merge, please check them once:\n\n' + L.slice(0, 30).join('\n') + (L.length > 30 ? '\n…and ' + (L.length - 30) + ' more' : '')); }, 300);
   }
@@ -15741,7 +15745,7 @@ body.light .toast.tk-warn,body.light .toast.tk-err{color:#dc2626!important;borde
     var r = dedupe();
     if (r.changed) {
       save();
-      var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : rakha "' + c.kept + '", dusra "' + c.other + '"'; });
+      var L = r.clashes.map(function (c) { return c.name + ' · ' + c.date + ' : kept "' + c.kept + '", other "' + c.other + '"'; });
       if (L.length) alert('This attendance was different during merge, please check:\n\n' + L.slice(0, 30).join('\n'));
     }
     return n;
@@ -16659,7 +16663,7 @@ dialog#axAlert:not([open]){display:none}
    the admin vault key is a non-extractable CryptoKey kept in IndexedDB only while that marker exists. Logout clears both. */
 (function () {
   'use strict';
-  var MK = 'thar_sess_v1', DBN = 'thar_sess_db', MAXAGE = 12 * 3600e3, tried = false;
+  var MK = 'thar_sess_v1', DBN = 'thar_sess_db', MAXAGE = 12 * 3600e3, tried = false, why = '';
   function idb() { return new Promise(function (res, rej) { try { var r = indexedDB.open(DBN, 1); r.onupgradeneeded = function () { r.result.createObjectStore('k'); }; r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; } catch (e) { rej(e); } }); }
   function kput(v) { return idb().then(function (d) { return new Promise(function (res) { var t = d.transaction('k', 'readwrite'); if (v) t.objectStore('k').put(v, 'key'); else t.objectStore('k').delete('key'); t.oncomplete = function () { d.close(); res(); }; t.onerror = t.onabort = function () { d.close(); res(); }; }); }).catch(function () {}); }
   function kget() { return idb().then(function (d) { return new Promise(function (res) { var q = d.transaction('k').objectStore('k').get('key'); q.onsuccess = function () { d.close(); res(q.result || null); }; q.onerror = function () { d.close(); res(null); }; }); }).catch(function () { return null; }); }
@@ -16672,7 +16676,9 @@ dialog#axAlert:not([open]){display:none}
   window.enterApp = function (role) {
     var r = E0.apply(this, arguments);
     try {
-      if (role === 'admin' && !window.__subMode && typeof VS !== 'undefined' && VS.key) { mset({ r: 'admin', t: Date.now() }); kput(VS.key); }
+      if (role === 'admin' && window.__subMode && window.__subId) { mset({ r: 'sub', id: window.__subId, name: window.__subName || '', t: Date.now() }); kput(null); }
+      else if (role === 'admin' && typeof VS !== 'undefined' && VS.key) { mset({ r: 'admin', t: Date.now() }); kput(VS.key); }
+      else if (role === 'employee' && typeof ENTRY !== 'undefined' && ENTRY && ENTRY.id && !ENTRY.view) { mset({ r: 'entry', id: ENTRY.id, name: ENTRY.name || '', t: Date.now() }); kput(null); }
       else if (role === 'employee') { mset({ r: 'employee', t: Date.now() }); kput(null); }
     } catch (e) {}
     return r;
@@ -16685,10 +16691,12 @@ dialog#axAlert:not([open]){display:none}
   function restore(m) {
     if (m.r === 'admin') {
       return kget().then(function (k) {
-        if (!k) return false;
-        return Promise.resolve(vaultUnlock(k)).then(function (ok) { if (!ok) return false; window.__mkOk = true; window.enterApp('admin'); return true; });
+        if (!k) { why = 'saved key not found'; return false; }
+        return Promise.resolve(vaultUnlock(k)).then(function (ok) { if (!ok) { why = 'key does not match data'; return false; } window.__mkOk = true; window.enterApp('admin'); return true; });
       });
     }
+    if (m.r === 'sub') { if (typeof window.__enterSub !== 'function') { why = 'sub-admin entry missing'; return Promise.resolve(false); } window.__enterSub({ id: m.id, name: m.name }); return Promise.resolve(true); }
+    if (m.r === 'entry') { if (typeof enterEntry !== 'function') { why = 'entry login missing'; return Promise.resolve(false); } enterEntry({ id: m.id, name: m.name }); return Promise.resolve(true); }
     if (m.r === 'employee') {
       var e = getEmp(); if (!e || !e.pin || e.st === 'pending' || e.st === 'rejected') return Promise.resolve(false);
       curUser = { id: e.uid || '', name: e.name, post: e.post, pin: e.pin }; window.enterApp('employee'); return Promise.resolve(true);
@@ -16701,7 +16709,7 @@ dialog#axAlert:not([open]){display:none}
     if (!tried && step === 'choose') {
       tried = true; var m = mget();
       if (m) {
-        return restore(m).then(function (ok) { if (!ok) { clear(); A0.apply(self, args); } }).catch(function (er) { console.error(er); clear(); A0.apply(self, args); });
+        return restore(m).then(function (ok) { if (!ok) { clear(); try { authNote = 'Please login again (' + (why || 'session ended') + ')'; } catch (e) { } A0.apply(self, args); } }).catch(function (er) { console.error(er); clear(); try { authNote = 'Please login again (' + String(er && er.message || er).slice(0, 60) + ')'; } catch (e) { } A0.apply(self, args); });
       }
       kput(null);
     } else if (tried && step === 'choose') { clear(); }
