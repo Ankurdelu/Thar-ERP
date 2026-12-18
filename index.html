@@ -1807,7 +1807,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.185';
+const APP_VER = 'V1.0.186';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -11838,6 +11838,7 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.186: Order Slip Studio: live customisable PNG/PDF, Mark Text (colour, highlight, underline, bold), 'This entry only' scope, real-entry preview in Customize.
   V1.0.185: English check: the worker-merge warning no longer uses Hinglish words; Assistant chat titles and example replies are always English.
   V1.0.184: Refresh keeps Sub-Admin and Entry accounts logged in too; if a session cannot be restored the login screen now says why.
   V1.0.183: Data Analysis is hidden from User / Entry accounts. Settings > Cloud Sync (Firebase): live online/offline status, how many items are still waiting to upload, "Upload all current data now" and "Compare with Firebase".
