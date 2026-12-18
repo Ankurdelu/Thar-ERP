@@ -4839,6 +4839,7 @@ function printOrders(ids) {
   const list = ids.map(i => A.orders.find(o => o.id === i)).filter(Boolean);
   if (!list.length) return toast('Nothing to print.');
   if (!ORDER_SLIP_HANDWRITTEN) return ordersSheetOut(list, false);
+  return openSlipStudio(ids, 'pdf');   /* order slip: live customisable PDF / PNG studio */
   const by = {}; list.forEach(o => { const k = (o.supplier || 'Supplier').trim(); (by[k] = by[k] || []).push(o); });
   const circ = n => n + '.';
   const dash = t => String(t || '').replace(/\//g, '-');
@@ -4896,19 +4897,92 @@ function slipItemName(code, sub, orderNo) {
     return (m && m.itemName) || '';
   } catch (_) { return ''; }
 }
-async function renderOrderCanvas(list) {
-  const S = 4, W = 1000, M = 50, X = M + 30, LH = 58, FS = 38, MAXW = W - M - X;
-  try { await document.fonts.load('38px SlipSans'); await document.fonts.load('bold 38px SlipSans'); await document.fonts.ready; } catch (_) {}
-  const F = (b, px) => (b ? 'bold ' : '') + px + 'px ' + SLIP_FONT;
-  const mc = document.createElement('canvas').getContext('2d'); mc.font = F(0, FS);
-  const wrap = (txt, maxW) => { const out = []; let cur = ''; String(txt).split(' ').forEach(w => { const t = cur ? cur + ' ' + w : w; if (mc.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; }); if (cur) out.push(cur); return out; };
-  const circ = n => n + '.';
+/* =====================================================================
+   ORDER SLIP STUDIO  -  live customisable PNG / PDF for order slips
+   Every option below changes the preview instantly. Settings are remembered.
+   ===================================================================== */
+var SLIP_FONTS = [
+  ['sans', 'Default (Clean Sans)', SLIP_FONT],
+  ['arial', 'Arial', 'Arial,Helvetica,sans-serif'],
+  ['verdana', 'Verdana', 'Verdana,Geneva,sans-serif'],
+  ['tahoma', 'Tahoma', 'Tahoma,Geneva,sans-serif'],
+  ['trebuchet', 'Trebuchet MS', "'Trebuchet MS',Helvetica,sans-serif"],
+  ['georgia', 'Georgia', 'Georgia,serif'],
+  ['times', 'Times New Roman', "'Times New Roman',Times,serif"],
+  ['courier', 'Courier New', "'Courier New',Courier,monospace"],
+  ['hand', 'Handwritten', HAND_FONT],
+  ['patrick', 'Handwritten 2 (Patrick Hand)', "'Patrick Hand','OrderHand',cursive"]
+];
+var SLIP_KEY = 'thar_slip_cfg_v2';
+function slipDefaults() {
+  const ink = '#1a237e';
+  return {
+    w: 1000, m: 50, ind: 30, lh: 58, bg: '#ffffff', font: 'sans', q: 4, qp: 3,
+    title: { show: 1, text: '', size: 46, color: ink, b: 1, i: 0, u: 1, al: 'c', font: '' },
+    head: { show: 1, tpl: '{no}  {buyer}   {tae}', size: 42, color: ink, b: 1, i: 0, font: '' },
+    item: { show: 1, code: 'Item Code', name: 'Item Name', showName: 1, sep: '=', size: 38, color: ink, b: 0, i: 0, font: '' },
+    row: { size: 38, color: ink, b: 0, i: 0, font: '', sep: '=', unit: 'pc' },
+    note: { dmg: '#d32f2f', rem: '#d32f2f', showRem: 1, showInfo: 1 },
+    bd: { on: 0, color: ink, w: 3, gap: 20, r: 0 },
+    ft: { text: '', size: 28, color: '#64748b', b: 0, al: 'c' },
+    pdf: { paper: 'a4p', pn: 0 }, marks: []
+  };
+}
+function slipMerge(d, o) {
+  if (!o || typeof o !== 'object') return d;
+  for (const k in d) {
+    if (!(k in o)) continue;
+    if (Array.isArray(d[k])) { if (Array.isArray(o[k])) d[k] = o[k]; }
+    else if (d[k] && typeof d[k] === 'object') d[k] = slipMerge(d[k], o[k]);
+    else if (typeof o[k] === typeof d[k]) d[k] = o[k];
+  }
+  return d;
+}
+function slipDiff(g, c) {
+  const out = {};
+  for (const k in c) {
+    if (c[k] && typeof c[k] === 'object' && !Array.isArray(c[k])) { const d = slipDiff(g[k] || {}, c[k]); if (Object.keys(d).length) out[k] = d; }
+    else if (JSON.stringify(c[k]) !== JSON.stringify(g[k])) out[k] = c[k];
+  }
+  return out;
+}
+function slipEntries() { try { return JSON.parse(localStorage.getItem(SLIP_KEY + '_e') || '{}') || {}; } catch (_) { return {}; } }
+function slipEntrySave(ek, diff) { const m = slipEntries(); if (diff && Object.keys(diff).length) m[ek] = diff; else delete m[ek]; try { localStorage.setItem(SLIP_KEY + '_e', JSON.stringify(m)); } catch (_) {} }
+function slipCfg(o) { return slipMerge(slipDefaults(), o); }
+function slipLoad() { try { return slipCfg(JSON.parse(localStorage.getItem(SLIP_KEY) || 'null')); } catch (_) { return slipDefaults(); } }
+function slipStore() {
+  const S = window.__slip; if (!S) return;
+  if (S.scope === 'all') { S.global = JSON.parse(JSON.stringify(S.cfg)); try { localStorage.setItem(SLIP_KEY, JSON.stringify(S.global)); } catch (_) {} }
+  else { S.diff = slipDiff(S.global, S.cfg); slipEntrySave(S.ek, S.diff); }
+}
+
+function slipBorder(c, cfg, W, H) {
+  const b = cfg.bd; if (!b.on) return;
+  const g = b.gap + b.w / 2, x = g, y = g, w = W - 2 * g, h = H - 2 * g, r = Math.max(0, Math.min(b.r, w / 2, h / 2));
+  c.save(); c.strokeStyle = b.color; c.lineWidth = b.w; c.beginPath();
+  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.arcTo(x + w, y, x + w, y + r, r); c.lineTo(x + w, y + h - r); c.arcTo(x + w, y + h, x + w - r, y + h, r);
+  c.lineTo(x + r, y + h); c.arcTo(x, y + h, x, y + h - r, r); c.lineTo(x, y + r); c.arcTo(x, y, x + r, y, r); c.closePath(); c.stroke(); c.restore();
+}
+
+/* Draws the slip. Returns a canvas; canvas.__m holds page-break info for PDF. */
+async function renderOrderCanvas(list, cfgIn, S, opt) {
+  const cfg = slipCfg(cfgIn === undefined ? slipLoad() : cfgIn); opt = opt || {}; S = S || 4;
+  const W = cfg.w, M = cfg.m, X = M + cfg.ind, LH = cfg.lh, MAXW = Math.max(100, W - M - X);
+  const famOf = st => (SLIP_FONTS.find(a => a[0] === (st.font || cfg.font)) || SLIP_FONTS[0])[2];
+  const F = st => (st.i ? 'italic ' : '') + (st.b ? 'bold ' : '') + st.size + 'px ' + famOf(st);
+  try { await Promise.all([cfg.title, cfg.head, cfg.item, cfg.row, cfg.ft].map(st => document.fonts.load(F(st), 'Aa1=')));  await document.fonts.ready; } catch (_) {}
+  const mc = document.createElement('canvas').getContext('2d');
+  const mw = (st, t) => { mc.font = F(st); return mc.measureText(t).width; };
+  const wrap = (st, txt, maxW) => { const out = []; let cur = ''; String(txt).split(' ').forEach(w => { const t = cur ? cur + ' ' + w : w; if (mw(st, t) > maxW && cur) { out.push(cur); cur = w; } else cur = t; }); if (cur) out.push(cur); return out; };
+  const lineH = st => Math.max(LH, Math.round(st.size * 1.3));
   const dash = t => String(t || '').replace(/\//g, '-');
   const by = {}; list.forEach(o => { const k = (o.supplier || 'Supplier').trim(); (by[k] = by[k] || []).push(o); });
-  const ops = []; let y = M;
+  const ops = [], b1 = [], b2 = []; let y = M;
+  const put = (t, st, text, x, col, al) => { const h = lineH(st); b2.push(y); ops.push({ t, st, text, x, y: y + h, col: col || st.color, al }); y += h; };
+  const lab = (l, sep, v) => (l ? l + ' ' : '') + (sep ? sep + ' ' : '') + v;
   Object.entries(by).forEach(([sup, os], si) => {
     if (si > 0) y += LH * 2;
-    ops.push({ t: 'title', text: sup, y: y + 48 }); y += 48 + 36;
+    if (cfg.title.show) { const tl = Math.round(cfg.title.size * 1.04); b1.push(y); ops.push({ t: 'title', st: cfg.title, text: cfg.title.text || sup, y: y + tl, col: cfg.title.color }); y += tl + 36; }
     const hd = [];
     os.forEach(o => { let cur = null, code = null;
       (o.lines || []).forEach(l => {
@@ -4917,65 +4991,423 @@ async function renderOrderCanvas(list) {
         if (!cur.items.length || code !== l.itemCode) { cur.items.push({ code: l.itemCode, name: l.itemName || slipItemName(l.itemCode, sub, o.orderNo), rows: [] }); code = l.itemCode; }
         cur.items[cur.items.length - 1].rows.push(l);
       }); });
+    const unit = cfg.row.unit ? ' ' + cfg.row.unit : '';
     const mapRows = it => it.rows.map((l, ri) => { const remDmg = /^\s*damage\s*$/i.test(l.remark || ''), dq = Number(l.damaged) || 0;
-      return { a: (it.rows.length > 1 ? '(' + roman(ri + 1) + ') ' : '') + (l.material || ''), b: l.size ? l.size + (l.unit === 'Cm' ? ' cm' : '') : '', c: l.qty + ' pc',
-        dm: (remDmg || dq > 0) ? (dq > 0 && dq < Number(l.qty) ? '(Damage ' + dq + ' pc)' : '(Damage)') : '', rm: l.remark && !remDmg ? l.remark : '' }; });
-    /* one set of column positions for the whole slip, so every "=" and every number lines up */
+      return { a: (it.rows.length > 1 ? '(' + roman(ri + 1) + ') ' : '') + (l.material || ''), b: l.size ? l.size + (l.unit === 'Cm' ? ' cm' : '') : '', c: l.qty + unit,
+        dm: (remDmg || dq > 0) ? (dq > 0 && dq < Number(l.qty) ? '(Damage ' + dq + ' pc)' : '(Damage)') : '', rm: cfg.note.showRem && l.remark && !remDmg ? l.remark : '' }; });
     let GW1 = 0, GW2 = 0;
-    hd.forEach(h => h.items.forEach(it => mapRows(it).forEach(r => { GW1 = Math.max(GW1, mc.measureText(r.a).width); if (r.b) GW2 = Math.max(GW2, mc.measureText(r.b).width); })));
-    GW1 = Math.min(GW1, 470); GW2 = Math.min(GW2, 330);
-    const multi = hd.length > 1, eq = mc.measureText('=').width, gap = 18;
-    /* columns only if EVERY row fits in them; otherwise every row is written as one plain line (never a mix) */
+    hd.forEach(h => h.items.forEach(it => mapRows(it).forEach(r => { GW1 = Math.max(GW1, mw(cfg.row, r.a)); if (r.b) GW2 = Math.max(GW2, mw(cfg.row, r.b)); })));
+    GW1 = Math.min(GW1, W * 0.47); GW2 = Math.min(GW2, W * 0.33);
+    const multi = hd.length > 1, sp = cfg.row.sep, eq = sp ? mw(cfg.row, sp) : 0, gap = 18;
     const colX = hasSize => { const xe1 = X + GW1 + gap, x2 = xe1 + eq + gap, xe2 = x2 + GW2 + gap; return { x1: X, xe1, x2, xe2, x3: hasSize ? xe2 + eq + gap : x2 }; };
     let colsOK = true;
-    hd.forEach(h => h.items.forEach(it => { const rr = mapRows(it), hs = rr.some(r => r.b), p = colX(hs); rr.forEach(r => { if (p.x3 + mc.measureText(r.c + (r.dm ? ' ' + r.dm : '')).width > W - M) colsOK = false; }); }));
+    hd.forEach(h => h.items.forEach(it => { const rr = mapRows(it), hs = rr.some(r => r.b), p = colX(hs); rr.forEach(r => { if (p.x3 + mw(cfg.row, r.c + (r.dm ? ' ' + r.dm : '')) > W - M) colsOK = false; }); }));
     hd.forEach((h, i) => {
-      ops.push({ t: 'head', text: (multi ? circ(i + 1) + '  ' : '') + (h.buyer || '') + '   ' + dash(h.key), x: M, y: y + LH }); y += LH;
-      h.items.forEach(it => {
-        ops.push({ t: 'text', text: 'Item Code = ' + (it.code || ''), x: X, y: y + LH }); y += LH;
-        if (it.name) wrap('Item Name = ' + it.name, MAXW).forEach(line => { ops.push({ t: 'text', text: line, x: X, y: y + LH }); y += LH; });
+      b1.push(y);
+      if (cfg.head.show) {
+        const txt = cfg.head.tpl.replace(/\{no\}/g, multi ? (i + 1) + '.' : '').replace(/\{buyer\}/g, h.buyer || '').replace(/\{tae\}/g, dash(h.key)).replace(/\{supplier\}/g, sup).trim();
+        put('text', cfg.head, txt, M);
+      }
+      h.items.forEach((it, ii) => {
+        if (ii > 0) b1.push(y);
+        if (cfg.item.show) put('text', cfg.item, lab(cfg.item.code, cfg.item.sep, it.code || ''), X);
+        if (cfg.item.show && cfg.item.showName && it.name) wrap(cfg.item, lab(cfg.item.name, cfg.item.sep, it.name), MAXW).forEach(line => put('text', cfg.item, line, X));
         y += 16;
         const rows = mapRows(it), hasSize = rows.some(r => r.b);
         rows.forEach(r => {
-          const { x1, xe1, x2, xe2, x3 } = colX(hasSize);
-          if (colsOK) { ops.push({ t: 'row', r, hasSize, x1, xe1, x2, xe2, x3, y: y + LH }); y += LH; }
-          else { wrap([r.a, r.b, r.c].filter(Boolean).join(' = '), MAXW).forEach(line => { ops.push({ t: 'text', text: line, x: x1, y: y + LH }); y += LH; });
-            if (r.dm) { ops.push({ t: 'red', text: r.dm, x: x1, y: y + LH }); y += LH; } }
-          if (r.rm) wrap(r.rm, MAXW).forEach(line => { ops.push({ t: 'red', text: line, x: x1, y: y + LH }); y += LH; });
+          const p = colX(hasSize), h2 = lineH(cfg.row);
+          if (colsOK) { b2.push(y); ops.push({ t: 'row', st: cfg.row, r, hasSize, sp, p, y: y + h2, col: cfg.row.color }); y += h2; }
+          else { wrap(cfg.row, [r.a, r.b, r.c].filter(Boolean).join(sp ? ' ' + sp + ' ' : ' '), MAXW).forEach(line => put('text', cfg.row, line, p.x1));
+            if (r.dm) put('text', cfg.row, r.dm, p.x1, cfg.note.dmg); }
+          if (r.rm) wrap(cfg.row, r.rm, MAXW).forEach(line => put('text', cfg.row, line, p.x1, cfg.note.rem));
         });
-        ((it.rows[it.rows.length - 1] && it.rows[it.rows.length - 1].info) || []).forEach(t => { const red = t[0] === '!', tx = red ? t.slice(1) : t; wrap(tx, MAXW).forEach(line => { ops.push({ t: red ? 'red' : 'text', text: line, x: X, y: y + LH }); y += LH; }); });
+        if (cfg.note.showInfo) ((it.rows[it.rows.length - 1] && it.rows[it.rows.length - 1].info) || []).forEach(t => { const red = t[0] === '!', tx = red ? t.slice(1) : t; wrap(cfg.row, tx, MAXW).forEach(line => put('text', cfg.row, line, X, red ? cfg.note.rem : cfg.row.color)); });
         y += 26;
       });
       y += 18;
     });
   });
-  const H = y + M;
-  const cv = document.createElement('canvas'); cv.width = W * S; cv.height = Math.ceil(H * S);
-  const c = cv.getContext('2d'); c.scale(S, S); c.fillStyle = '#ffffff'; c.fillRect(0, 0, W, H);
-  c.fillStyle = c.strokeStyle = '#1a237e'; c.textBaseline = 'alphabetic';
+  if (cfg.ft.text) { y += 10; b1.push(y); const al = cfg.ft.al; wrap(cfg.ft, cfg.ft.text, W - 2 * M).forEach(line => put('text', cfg.ft, line, al === 'l' ? M : al === 'r' ? W - M : W / 2, cfg.ft.color, al)); }
+  const H = Math.max(y + M, 120);
+  S = Math.max(0.5, Math.min(S, Math.sqrt(36e6 / (W * H)), 16000 / H));
+  const cv = document.createElement('canvas'); cv.width = Math.round(W * S); cv.height = Math.ceil(H * S);
+  const c = cv.getContext('2d'); c.scale(S, S); c.fillStyle = cfg.bg; c.fillRect(0, 0, W, H); c.textBaseline = 'alphabetic';
+  const cnt = {}, words = [], wordMarks = cfg.marks.filter(m => m.w), fragMarks = cfg.marks.filter(m => !m.w && m.l !== undefined);
+  /* draws one piece of text with the user's word marks (colour / highlight / underline / bold) and records word boxes for the editor */
+  const frag = (text, x, y, st, col, al) => {
+    text = String(text); if (!text) return { x0: x, w: 0 };
+    const n = cnt[text] = (cnt[text] === undefined ? 0 : cnt[text] + 1);
+    c.font = F(st); const wTot = c.measureText(text).width, x0 = al === 'c' ? x - wTot / 2 : al === 'r' ? x - wTot : x;
+    const sty = new Array(text.length).fill(null);
+    const apply = (s, e, m) => { const pk = {}; if (m.c) pk.c = m.c; if (m.h) pk.h = m.h; if (m.u) pk.u = m.u > 0; if (m.b) pk.b = m.b > 0; for (let i = s; i < e; i++) sty[i] = Object.assign({}, sty[i] || {}, pk); };
+    wordMarks.forEach(m => { const re = /\S+/g; let r; while ((r = re.exec(text))) if (r[0].toLowerCase() === String(m.w).toLowerCase()) apply(r.index, r.index + r[0].length, m); });
+    fragMarks.forEach(m => { if (m.l === text && (m.n || 0) === n) apply(Math.max(0, m.s), Math.min(text.length, m.e), m); });
+    const runs = [];
+    for (let i = 0; i < text.length; i++) { const s = sty[i], k = s ? (s.c || '') + '|' + (s.h || '') + '|' + (s.u ? 1 : 0) + '|' + (s.b ? 1 : 0) : '|||', L = runs[runs.length - 1]; if (L && L.k === k) L.t += text[i]; else runs.push({ k, t: text[i], s }); }
+    const xs = [x0]; let cx = x0;
+    runs.forEach(r => { const f = F(r.s && r.s.b ? Object.assign({}, st, { b: 1 }) : st); c.font = f; r.f = f; r.x = cx; r.w = c.measureText(r.t).width; for (let k = 1; k <= r.t.length; k++) xs.push(cx + c.measureText(r.t.slice(0, k)).width); cx += r.w; });
+    runs.forEach(r => {
+      const s = r.s; c.font = r.f; c.textAlign = 'left';
+      if (s && s.h) { c.fillStyle = s.h; c.fillRect(r.x, y - st.size * 0.82, r.w, st.size * 1.12); }
+      c.fillStyle = (s && s.c) || col; c.fillText(r.t, r.x, y);
+      if (s && s.u) { c.strokeStyle = (s && s.c) || col; c.lineWidth = Math.max(1.5, st.size * 0.055); c.beginPath(); c.moveTo(r.x, y + st.size * 0.12); c.lineTo(r.x + r.w, y + st.size * 0.12); c.stroke(); }
+    });
+    const re2 = /\S+/g; let q; while ((q = re2.exec(text))) words.push({ l: text, n, s: q.index, e: q.index + q[0].length, w: q[0], x0: xs[q.index], x1: xs[q.index + q[0].length], y0: y - st.size, y1: y + st.size * 0.3 });
+    return { x0, w: wTot };
+  };
   ops.forEach(o => {
-    if (o.t === 'title') { c.font = F(1, 46); c.textAlign = 'center'; c.fillText(o.text, W / 2, o.y); const w = c.measureText(o.text).width; c.lineWidth = 2.5; c.beginPath(); c.moveTo(W / 2 - w / 2, o.y + 8); c.lineTo(W / 2 + w / 2, o.y + 8); c.stroke(); c.textAlign = 'left'; }
-    else if (o.t === 'head') { c.font = F(1, FS + 4); c.textAlign = 'left'; c.fillText(o.text, o.x, o.y); }
-    else if (o.t === 'text') { c.font = F(0, FS); c.textAlign = 'left'; c.fillText(o.text, o.x, o.y); }
-    else if (o.t === 'row') {
-      c.font = F(0, FS); c.textAlign = 'left';
-      c.fillText(o.r.a, o.x1, o.y); c.fillText('=', o.xe1, o.y);
-      if (o.hasSize) { c.fillText(o.r.b, o.x2, o.y); c.fillText('=', o.xe2, o.y); }
-      c.fillText(o.r.c, o.x3, o.y);
-      if (o.r.dm) { const w = c.measureText(o.r.c + ' ').width; c.fillStyle = '#d32f2f'; c.fillText(o.r.dm, o.x3 + w, o.y); c.fillStyle = '#1a237e'; }
-    }
-    else if (o.t === 'red') { c.font = F(0, FS); c.textAlign = 'left'; c.fillStyle = '#d32f2f'; c.fillText(o.text, o.x, o.y); c.fillStyle = '#1a237e'; }
+    c.textBaseline = 'alphabetic';
+    if (o.t === 'title') {
+      const al = o.st.al, tx = al === 'l' ? M : al === 'r' ? W - M : W / 2, r = frag(o.text, tx, o.y, o.st, o.col, al);
+      if (o.st.u) { c.strokeStyle = o.col; c.lineWidth = Math.max(1.5, o.st.size * 0.055); c.beginPath(); c.moveTo(r.x0, o.y + 8); c.lineTo(r.x0 + r.w, o.y + 8); c.stroke(); }
+    } else if (o.t === 'row') {
+      const p = o.p, r = o.r; c.font = F(o.st);
+      frag(r.a, p.x1, o.y, o.st, o.col, 'l');
+      c.font = F(o.st); c.fillStyle = o.col; c.textAlign = 'left'; if (o.sp) c.fillText(o.sp, p.xe1, o.y);
+      if (o.hasSize) { frag(r.b, p.x2, o.y, o.st, o.col, 'l'); c.font = F(o.st); c.fillStyle = o.col; c.textAlign = 'left'; if (o.sp) c.fillText(o.sp, p.xe2, o.y); }
+      frag(r.c, p.x3, o.y, o.st, o.col, 'l');
+      if (r.dm) { c.font = F(o.st); const w = c.measureText(r.c + ' ').width; frag(r.dm, p.x3 + w, o.y, o.st, cfg.note.dmg, 'l'); }
+    } else frag(o.text, o.x, o.y, o.st, o.col, o.al || 'l');
   });
+  if (!opt.noBorder) slipBorder(c, cfg, W, H);
+  cv.__m = { W, H, S, b1, b2, words };
   return cv;
+}
+
+/* where each PDF page starts and ends (cuts only between lines, never through text) */
+function slipCuts(m, cfg) {
+  const W = m.W, H = m.H, paper = cfg.pdf.paper;
+  if (paper === 'fit') return { pw: 595.28, ph: 595.28 * H / W, pages: [[0, H]], pageH: H, top: 0, bot: 0, fit: true };
+  const land = paper === 'a4l', pw = land ? 841.89 : 595.28, ph = land ? 595.28 : 841.89, pageH = W * ph / pw;
+  const top = Math.min(cfg.m, 40), bot = Math.min(cfg.m, 40), pages = []; let a = 0;
+  for (let guard = 0; guard < 200; guard++) {
+    const cap = pageH - bot - (a > 0 ? top : 0);
+    if (H - a <= cap + 1) { pages.push([a, H]); break; }
+    const lim = a + cap, pick = arr => arr.filter(v => v > a + cap * 0.3 && v <= lim).pop();
+    const b = pick(m.b1) || pick(m.b2) || lim;
+    pages.push([a, b]); a = b;
+  }
+  return { pw, ph, pages, pageH, top, bot, fit: false };
+}
+async function slipPdfBlob(cv, cfg) {
+  const m = cv.__m, info = slipCuts(m, cfg), Sx = cv.width / m.W, n = info.pages.length, jp = [];
+  for (let i = 0; i < n; i++) {
+    const [a, b] = info.pages[i], hLog = info.fit ? b - a : info.pageH, off = i > 0 ? info.top : 0;
+    const pc = document.createElement('canvas'); pc.width = cv.width; pc.height = Math.max(1, Math.round(hLog * Sx));
+    const c = pc.getContext('2d'); c.fillStyle = cfg.bg; c.fillRect(0, 0, pc.width, pc.height); c.imageSmoothingQuality = 'high';
+    c.drawImage(cv, 0, a * Sx, cv.width, (b - a) * Sx, 0, off * Sx, m.W * Sx, (b - a) * Sx);
+    c.save(); c.scale(Sx, Sx); slipBorder(c, cfg, m.W, hLog);
+    if (cfg.pdf.pn && n > 1) { c.fillStyle = '#64748b'; c.font = '20px Arial, sans-serif'; c.textAlign = 'center'; c.fillText('Page ' + (i + 1) + ' of ' + n, m.W / 2, hLog - 14); }
+    c.restore();
+    const blob = await cvBlob(pc, 'image/jpeg', 0.95), bytes = new Uint8Array(await blob.arrayBuffer());
+    jp.push({ w: pc.width, h: pc.height, bytes }); pc.width = pc.height = 1;
+    await tick();
+  }
+  window.__pw = info.pw; window.__ph = info.ph;
+  try { return buildPdf(jp); } finally { window.__pw = undefined; window.__ph = undefined; }
+}
+
+/* ---------------- Studio window ---------------- */
+const SLIP_UI = [
+  ['Page & Layout', 0, [
+    ['w', 'Page width', 'num', [600, 1600, 10]], ['m', 'Page margin', 'num', [10, 160, 2]],
+    ['ind', 'Text indent', 'num', [0, 120, 2]], ['lh', 'Line height', 'num', [30, 120, 1]],
+    ['bg', 'Background colour', 'color'], ['font', 'Main font', 'font'],
+    ['q', 'Image quality', 'sel', [[2, 'Standard (2x)'], [3, 'High (3x)'], [4, 'Maximum (4x)']], 'only-png'],
+    ['qp', 'PDF quality', 'sel', [[2, 'Standard (2x)'], [3, 'High (3x)'], [4, 'Maximum (4x)']], 'only-pdf']]],
+  ['Title (Supplier Name)', 1, [
+    ['title.show', 'Show title', 'chk'], ['title.u', 'Underline', 'chk'],
+    ['title.text', 'Title text (empty = supplier name)', 'text'],
+    ['title.font', 'Font', 'font2'], ['title.al', 'Alignment', 'sel', [['l', 'Left'], ['c', 'Center'], ['r', 'Right']]],
+    ['title.size', 'Size', 'num', [16, 120, 1]], ['title.color', 'Colour', 'color'],
+    ['title.b', 'Bold', 'chk'], ['title.i', 'Italic', 'chk']]],
+  ['Headers (Buyer + TAE line)', 1, [
+    ['head.show', 'Show header line', 'chk'],
+    ['head.tpl', 'Header format  ({no} {buyer} {tae} {supplier})', 'text'],
+    ['head.font', 'Font', 'font2'], ['head.color', 'Colour', 'color'],
+    ['head.size', 'Size', 'num', [16, 120, 1]],
+    ['head.b', 'Bold', 'chk'], ['head.i', 'Italic', 'chk']]],
+  ['Item Lines (Code + Name)', 0, [
+    ['item.show', 'Show item lines', 'chk'], ['item.showName', 'Show item name', 'chk'],
+    ['item.code', 'Code label', 'text'], ['item.name', 'Name label', 'text'],
+    ['item.sep', 'Separator', 'text'], ['item.font', 'Font', 'font2'],
+    ['item.size', 'Size', 'num', [16, 120, 1]], ['item.color', 'Colour', 'color'],
+    ['item.b', 'Bold', 'chk'], ['item.i', 'Italic', 'chk']]],
+  ['Rows (Patti / Material Lines)', 0, [
+    ['row.sep', 'Separator', 'text'], ['row.unit', 'Unit text', 'text'],
+    ['row.font', 'Font', 'font2'], ['row.color', 'Colour', 'color'],
+    ['row.size', 'Size', 'num', [16, 120, 1]],
+    ['row.b', 'Bold', 'chk'], ['row.i', 'Italic', 'chk']]],
+  ['Damage, Remarks & Notes', 0, [
+    ['note.dmg', 'Damage colour', 'color'], ['note.rem', 'Remark colour', 'color'],
+    ['note.showRem', 'Show remarks', 'chk'], ['note.showInfo', 'Show extra info lines', 'chk']]],
+  ['Border', 0, [
+    ['bd.on', 'Show border', 'chk'], ['bd.color', 'Border colour', 'color'],
+    ['bd.w', 'Thickness', 'num', [1, 16, 1]], ['bd.gap', 'Gap from edge', 'num', [0, 60, 1]],
+    ['bd.r', 'Corner radius', 'num', [0, 60, 1]]]],
+  ['Footer Text', 0, [
+    ['ft.text', 'Footer text (empty = none)', 'text'],
+    ['ft.al', 'Alignment', 'sel', [['l', 'Left'], ['c', 'Center'], ['r', 'Right']]],
+    ['ft.size', 'Size', 'num', [12, 80, 1]], ['ft.color', 'Colour', 'color'], ['ft.b', 'Bold', 'chk']]],
+  ['PDF Page Options', 0, [
+    ['pdf.paper', 'Paper', 'sel', [['a4p', 'A4 Portrait'], ['a4l', 'A4 Landscape'], ['fit', 'Single page (fit content)']]],
+    ['pdf.pn', 'Show page numbers', 'chk']], 'only-pdf']
+];
+const slGet = (o, p) => p.split('.').reduce((a, k) => a[k], o);
+function slSetPath(o, p, v) { const ks = p.split('.'); let t = o; while (ks.length > 1) t = t[ks.shift()]; t[ks[0]] = v; }
+function slipCtlHtml(cfg) {
+  const fontOpts = (cur, inherit) => (inherit ? `<option value=""${cur === '' ? ' selected' : ''}>Same as main font</option>` : '') + SLIP_FONTS.map(f => `<option value="${f[0]}"${cur === f[0] ? ' selected' : ''}>${esc(f[1])}</option>`).join('');
+  return SLIP_UI.map(([title, open, items, secCls]) => `<details${open ? ' open' : ''} class="${secCls || ''}"><summary>${esc(title)}</summary><div class="sl-g">` + items.map(([p, label, type, opt, cls]) => {
+    const v = slGet(cfg, p), c = cls || '';
+    if (type === 'chk') return `<label class="sl-chk ${c}"><input type="checkbox" data-p="${p}"${v ? ' checked' : ''}> ${esc(label)}</label>`;
+    if (type === 'num') return `<div class="field sl-w ${c}"><label>${esc(label)} <b class="slv">${v}</b></label><input type="range" data-p="${p}" min="${opt[0]}" max="${opt[1]}" step="${opt[2]}" value="${v}"></div>`;
+    if (type === 'color') return `<div class="field ${c}"><label>${esc(label)}</label><input type="color" data-p="${p}" value="${v}"></div>`;
+    if (type === 'text') return `<div class="field sl-w ${c}"><label>${esc(label)}</label><input type="text" data-p="${p}" value="${esc(v)}"></div>`;
+    if (type === 'sel') return `<div class="field ${c}"><label>${esc(label)}</label><select data-p="${p}" data-n="${typeof opt[0][0] === 'number' ? 1 : 0}">${opt.map(o => `<option value="${o[0]}"${String(v) === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div>`;
+    return `<div class="field ${c}"><label>${esc(label)}</label><select data-p="${p}">${fontOpts(v, type === 'font2')}</select></div>`;
+  }).join('') + `</div></details>`).join('');
+}
+const SLIP_CSS = `
+#slipStudio .sl-body{background:inherit}
+#slipStudio .sl-prev{background:inherit;position:sticky;top:-1px;z-index:5;padding:6px 0 8px;border-bottom:1px solid rgba(148,163,184,.3)}
+#slipStudio.full .sl-prev{position:static}
+#slipStudio .sl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+#slipStudio .sl-tabs .on{outline:2px solid #38bdf8;background:rgba(56,189,248,.18)}
+#slipStudio #slHost{width:100%}
+#slipStudio #slWrap{position:relative;width:fit-content;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;background:#fff;border-radius:10px;overflow:hidden;cursor:crosshair;box-shadow:0 0 0 1px rgba(148,163,184,.4)}
+#slipStudio #slCv{display:block}
+#slipStudio #slBox{position:absolute;border:2px dashed #ef4444;background:rgba(239,68,68,.12);display:none;pointer-events:none}
+#slipStudio #slMarks{position:absolute;inset:0;pointer-events:none}
+#slipStudio details{border:1px solid rgba(148,163,184,.3);border-radius:12px;margin:8px 0;padding:0 12px}
+#slipStudio summary{padding:12px 0;font-weight:800;cursor:pointer}
+#slipStudio .sl-g{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;padding-bottom:10px}
+#slipStudio .sl-g .sl-w{grid-column:1/-1}
+#slipStudio .sl-g .field{margin-bottom:6px}
+#slipStudio .sl-chk{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;min-height:40px}
+#slipStudio .sl-chk input{width:20px;height:20px}
+#slipStudio input[type=range]{width:100%;padding:0}
+#slipStudio input[type=color]{width:100%;height:42px;padding:2px;cursor:pointer}
+#slipStudio[data-fmt=png] .only-pdf,#slipStudio[data-fmt=pdf] .only-png{display:none!important}
+#slipStudio .sl-name{margin:8px 0 0}
+@media(min-width:900px){#slipStudio .sl-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}#slipStudio .sl-prev{top:0;border-bottom:0}}
+`;
+const SLIP_CSS2 = `
+#slipStudio .sl-seg{display:flex;gap:6px;margin:4px 0 6px}
+#slipStudio .sl-seg button{flex:1}
+#slipStudio .sl-seg .on,#slipStudio #slMarkBtn.on{outline:2px solid #38bdf8;background:rgba(56,189,248,.18)}
+#slipStudio #slSel{position:absolute;inset:0;pointer-events:none}
+#slipStudio #slSel i{position:absolute;background:rgba(59,130,246,.30);border:1px solid #3b82f6;border-radius:3px}
+#slipStudio .sl-sub{font-size:12px;font-weight:800;color:var(--muted);margin:10px 0 6px}
+#slipStudio .sl-sws{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#slipStudio .sl-sw{width:34px;height:34px;border-radius:50%;border:2px solid rgba(148,163,184,.6);cursor:pointer;padding:0}
+#slipStudio .sl-sws input[type=color]{width:46px;height:36px}
+#slipStudio .sl-chip{font-size:12px;font-weight:800;color:var(--muted)}
+`;
+async function openSlipStudio(ids, fmt) {
+  const A = getActiveDB(), list = ids.map(i => A.orders.find(o => o.id === i)).filter(Boolean);
+  if (!list.length) return toast('Nothing to save.');
+  const ek = ids.map(String).join(','), glob = slipLoad(), diff = slipEntries()[ek] || {}, cp = o => JSON.parse(JSON.stringify(o));
+  window.__slip = { list, ek, global: glob, diff, scope: 'entry', cfg: slipMerge(cp(glob), cp(diff)), fmt: fmt === 'pdf' ? 'pdf' : 'png', name: orderFileName(list), sel: null, tok: 0, fit: true, m: null, mark: false, msel: null, msd: false };
+  document.getElementById('pngModal')?.remove(); document.getElementById('slipStudio')?.remove();
+  if (!document.getElementById('slipStudioCss')) { const s = document.createElement('style'); s.id = 'slipStudioCss'; s.textContent = SLIP_CSS + SLIP_CSS2; document.head.appendChild(s); }
+  const swT = ['#d32f2f', '#1d4ed8', '#15803d', '#ea580c', '#111111'], swH = ['#fde047', '#86efac', '#f9a8d4', '#67e8f9'];
+  document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="slipStudio" data-fmt="${window.__slip.fmt}"><section class="card record-modal" style="width:min(1100px,100%)!important">
+    <div class="section-title"><h3>Order Slip Studio</h3><button class="btn smallbtn" onclick="slipClose()">✕ Close</button></div>
+    <div class="sl-body">
+      <div class="sl-prev">
+        <div class="sl-tabs">
+          <button class="btn smallbtn" data-f="png" onclick="slipFmt('png')">PNG Image</button>
+          <button class="btn smallbtn" data-f="pdf" onclick="slipFmt('pdf')">PDF File</button>
+          <button class="btn smallbtn" id="slMarkBtn" onclick="slipMarkMode()">✎ Mark Text</button>
+          <button class="btn smallbtn" id="slFitBtn" onclick="slipFit()">Show: Fit screen</button>
+        </div>
+        <div class="sl-chip" id="slScopeChip"></div>
+        <div class="small muted" id="slHint" style="margin-bottom:6px"></div>
+        <div id="slHost"><div id="slWrap"><canvas id="slCv" width="10" height="10"></canvas><div id="slBox"></div><div id="slMarks"></div><div id="slSel"></div></div></div>
+        <div class="actions only-png" style="margin-top:10px"><button class="btn primary smallbtn" onclick="slipSavePng(true)">Save Cropped</button><button class="btn blue smallbtn" onclick="slipSavePng(false)">Save Full Image</button><button class="btn smallbtn" onclick="slipSharePng()">Share</button><button class="btn smallbtn" onclick="slipResetCrop()">↺ Reset Crop</button></div>
+        <div class="actions only-pdf" style="margin-top:10px"><button class="btn primary smallbtn" onclick="slipSavePdf()">Save PDF</button><button class="btn smallbtn" onclick="slipSharePdf()">Share PDF</button></div>
+        <div class="field sl-name"><label>File name</label><input type="text" id="slName" value="${esc(window.__slip.name)}"></div>
+      </div>
+      <div class="sl-ctl">
+        <div class="sl-sub" style="margin-top:2px">Apply my changes to</div>
+        <div class="sl-seg"><button class="btn smallbtn" data-sc="entry" onclick="slipScope('entry')">This entry only</button><button class="btn smallbtn" data-sc="all" onclick="slipScope('all')">All entries</button></div>
+        <div class="small muted" id="slScopeNote"></div>
+        <details id="slMarkD" open><summary>Mark Text (highlight / underline / colour)</summary><div style="padding-bottom:12px">
+          <div class="small muted" id="slSelInfo"></div>
+          <div class="sl-sub">Text colour</div>
+          <div class="sl-sws">${swT.map(c => `<button class="sl-sw" style="background:${c}" onclick="slipMark({c:'${c}'})" aria-label="Text colour ${c}"></button>`).join('')}<input type="color" value="#d32f2f" onchange="slipMark({c:this.value})"></div>
+          <div class="sl-sub">Highlight colour</div>
+          <div class="sl-sws">${swH.map(c => `<button class="sl-sw" style="background:${c}" onclick="slipMark({h:'${c}'})" aria-label="Highlight ${c}"></button>`).join('')}<input type="color" value="#fde047" onchange="slipMark({h:this.value})"></div>
+          <div class="actions" style="margin-top:12px"><button class="btn smallbtn" onclick="slipMark({u:1})"><u>Underline</u></button><button class="btn smallbtn" onclick="slipMark({b:1})"><b>Bold</b></button><button class="btn smallbtn" onclick="slipMark({clear:1})">Clear on selection</button><button class="btn smallbtn" onclick="slipMarksClear()">Clear all marks</button></div>
+        </div></details>
+        <div class="actions" style="margin:6px 0 4px"><button class="btn smallbtn" id="slResetBtn" onclick="slipReset()">↺ Reset to Default</button></div>
+        <div id="slCtlBox">${slipCtlHtml(window.__slip.cfg)}</div>
+      </div>
+    </div></section></div>`);
+  const root = document.getElementById('slipStudio');
+  root.querySelector('.sl-ctl').addEventListener('input', slipOnInput);
+  root.querySelector('.sl-ctl').addEventListener('change', slipOnInput);
+  const wrapEl = document.getElementById('slWrap'), box = document.getElementById('slBox'); let st = null;
+  const pt = e => { const r = document.getElementById('slCv').getBoundingClientRect(); return { x: Math.min(Math.max(e.clientX - r.left, 0), r.width), y: Math.min(Math.max(e.clientY - r.top, 0), r.height), w: r.width, h: r.height }; };
+  const wordAt = e => { const S = window.__slip, p = pt(e); return S.m ? slipWordAt(p.x / p.w * S.m.W, p.y / p.h * S.m.H) : -1; };
+  wrapEl.onpointerdown = e => {
+    const S = window.__slip; try { wrapEl.setPointerCapture(e.pointerId); } catch (_) {}
+    if (S.mark) { const i = wordAt(e); S.msel = i >= 0 ? { a: i, b: i } : null; S.msd = i >= 0; slipSelDraw(); return; }
+    if (S.fmt !== 'png') return; st = pt(e); box.style.display = 'none'; S.sel = null;
+  };
+  wrapEl.onpointermove = e => {
+    const S = window.__slip; if (S.mark) { if (S.msd) { const i = wordAt(e); if (i >= 0 && S.msel) { S.msel.b = i; slipSelDraw(); } } return; }
+    if (!st) return; const p = pt(e), x = Math.min(st.x, p.x), y = Math.min(st.y, p.y), w = Math.abs(p.x - st.x), h = Math.abs(p.y - st.y);
+    Object.assign(box.style, { display: 'block', left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' }); S.sel = { x: x / p.w, y: y / p.h, w: w / p.w, h: h / p.h };
+  };
+  wrapEl.onpointerup = () => { st = null; if (window.__slip) window.__slip.msd = false; };
+  window.__slipResize = () => slipFitSize();
+  window.addEventListener('resize', window.__slipResize);
+  slipTabs(); slipScopeUI(); slipRender();
+}
+function slipClose() { document.getElementById('slipStudio')?.remove(); if (window.__slipResize) window.removeEventListener('resize', window.__slipResize); window.__slip = null; }
+function slipTabs() {
+  const S = window.__slip, root = document.getElementById('slipStudio'); if (!S || !root) return;
+  root.dataset.fmt = S.fmt; root.classList.toggle('full', !S.fit);
+  root.querySelectorAll('.sl-tabs [data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === S.fmt));
+  document.getElementById('slFitBtn').textContent = S.fit ? 'Show: Fit screen' : 'Show: Full width';
+  document.getElementById('slMarkBtn').classList.toggle('on', S.mark);
+  document.getElementById('slWrap').style.cursor = S.mark ? 'text' : 'crosshair';
+}
+function slipScopeUI() {
+  const S = window.__slip; if (!S) return; const e = S.scope === 'entry';
+  document.querySelectorAll('#slipStudio [data-sc]').forEach(b => b.classList.toggle('on', b.dataset.sc === S.scope));
+  document.getElementById('slScopeChip').textContent = 'Editing: ' + (e ? 'this entry only' : 'default design for all entries');
+  document.getElementById('slScopeNote').textContent = e ? 'Your changes below (design, headers, colours, marked words) apply ONLY to this entry. Other entries stay unchanged.' : 'Your changes below become the default for ALL entries. This entry\'s own changes are hidden while this is selected.';
+  document.getElementById('slResetBtn').textContent = e ? '↺ Reset this entry to default' : '↺ Reset all entries to factory default';
+}
+function slipScope(sc) {
+  const S = window.__slip; if (!S || S.scope === sc) return; const cp = o => JSON.parse(JSON.stringify(o));
+  S.scope = sc; S.cfg = sc === 'all' ? cp(S.global) : slipMerge(cp(S.global), cp(S.diff)); S.msel = null;
+  document.getElementById('slCtlBox').innerHTML = slipCtlHtml(S.cfg); slipScopeUI(); slipRender();
+}
+function slipWordAt(lx, ly) {
+  const S = window.__slip; if (!S || !S.m) return -1; let best = -1, bd = 1e9;
+  S.m.words.forEach((w, i) => { if (lx >= w.x0 - 8 && lx <= w.x1 + 8 && ly >= w.y0 - 10 && ly <= w.y1 + 10) { const d = Math.abs(lx - (w.x0 + w.x1) / 2) + Math.abs(ly - (w.y0 + w.y1) / 2) * 2; if (d < bd) { bd = d; best = i; } } });
+  return best;
+}
+function slipSelWords() { const S = window.__slip; if (!S || !S.msel || !S.m) return []; const a = Math.min(S.msel.a, S.msel.b), b = Math.max(S.msel.a, S.msel.b); return S.m.words.slice(a, b + 1); }
+function slipSelDraw() {
+  const S = window.__slip, el = document.getElementById('slSel'), info = document.getElementById('slSelInfo'); if (!S || !el) return;
+  const ws = slipSelWords(), m = S.m;
+  el.innerHTML = m ? ws.map(w => `<i style="left:${w.x0 / m.W * 100}%;top:${w.y0 / m.H * 100}%;width:${(w.x1 - w.x0) / m.W * 100}%;height:${(w.y1 - w.y0) / m.H * 100}%"></i>`).join('') : '';
+  if (info) info.textContent = ws.length ? ws.length + (ws.length === 1 ? ' word selected: ' : ' words selected: ') + ws.map(w => w.w).join(' ').slice(0, 60) : (S.mark ? 'Tap a word, or drag across words in the preview.' : 'Turn on "✎ Mark Text" above, then tap a word or drag across words in the preview.');
+}
+function slipMarkMode() {
+  const S = window.__slip; if (!S) return; S.mark = !S.mark; S.msel = null; S.msd = false;
+  if (S.mark) { slipResetCrop(); document.getElementById('slMarkD').open = true; }
+  slipTabs(); slipSelDraw(); slipMarks();
+}
+function slipMark(p) {
+  const S = window.__slip; if (!S) return; const ws = slipSelWords();
+  if (!ws.length) return toast('First tap a word (or drag across words) in the preview. Turn on "Mark Text" if needed.');
+  if (S.scope === 'all') {
+    const seen = {};
+    ws.forEach(w => { const k = w.w.toLowerCase(); if (seen[k]) return; seen[k] = 1; if (p.clear) S.cfg.marks = S.cfg.marks.filter(m => !(m.w && m.w.toLowerCase() === k)); else S.cfg.marks.push(Object.assign({ w: w.w }, p)); });
+  } else {
+    const gs = {};
+    ws.forEach(w => { const k = w.l + '\u0001' + w.n, g = gs[k]; if (!g) gs[k] = { l: w.l, n: w.n, s: w.s, e: w.e }; else { g.s = Math.min(g.s, w.s); g.e = Math.max(g.e, w.e); } });
+    Object.values(gs).forEach(g => { if (p.clear) S.cfg.marks = S.cfg.marks.filter(m => !(m.l === g.l && (m.n || 0) === g.n && m.s < g.e && m.e > g.s)); else S.cfg.marks.push(Object.assign({}, g, p)); });
+  }
+  if (S.cfg.marks.length > 400) S.cfg.marks = S.cfg.marks.slice(-400);
+  slipStore(); slipRender();
+}
+function slipMarksClear() { const S = window.__slip; if (!S) return; S.cfg.marks = []; slipStore(); slipRender(); toast('All marks cleared'); }
+function slipFmt(f) { const S = window.__slip; if (!S) return; S.fmt = f; slipTabs(); slipMarks(); slipFitSize(); }
+function slipFit() { const S = window.__slip; if (!S) return; S.fit = !S.fit; slipTabs(); slipFitSize(); }
+function slipResetCrop() { const b = document.getElementById('slBox'); if (b) b.style.display = 'none'; if (window.__slip) window.__slip.sel = null; }
+function slipFitSize() {
+  const S = window.__slip, cv = document.getElementById('slCv'), host = document.getElementById('slHost'); if (!S || !cv || !host || !cv.width) return;
+  const aw = host.clientWidth || 300, ah = S.fit ? Math.round(window.innerHeight * (window.innerWidth >= 900 ? 0.6 : 0.34)) : 1e9, k = Math.min(aw / cv.width, ah / cv.height);
+  cv.style.width = Math.round(cv.width * k) + 'px'; cv.style.height = Math.round(cv.height * k) + 'px';
+}
+function slipOnInput(e) {
+  const S = window.__slip, el = e.target, p = el.dataset && el.dataset.p; if (!S || !p) return;
+  let v = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'range' ? Number(el.value) : el.value;
+  if (el.tagName === 'SELECT' && el.dataset.n === '1') v = Number(v);
+  slSetPath(S.cfg, p, v);
+  if (el.type === 'range') { const b = el.parentNode.querySelector('.slv'); if (b) b.textContent = v; }
+  slipStore(); slipSched();
+}
+let __slT = 0;
+function slipSched() { clearTimeout(__slT); __slT = setTimeout(slipRender, 120); }
+async function slipRender() {
+  const S = window.__slip; if (!S) return; const t = ++S.tok;
+  try {
+    const cv = await renderOrderCanvas(S.list, S.cfg, 1.5);
+    if (!window.__slip || window.__slip !== S || t !== S.tok) return;
+    const pv = document.getElementById('slCv'); if (!pv) return;
+    pv.width = cv.width; pv.height = cv.height; pv.getContext('2d').drawImage(cv, 0, 0);
+    S.m = cv.__m; slipResetCrop(); slipFitSize(); slipMarks();
+    if (S.msel && (S.msel.a >= S.m.words.length || S.msel.b >= S.m.words.length)) S.msel = null;
+    slipSelDraw();
+  } catch (e) { toast('Preview error: ' + e.message); }
+}
+function slipMarks() {
+  const S = window.__slip, mk = document.getElementById('slMarks'), hint = document.getElementById('slHint'); if (!S || !mk || !S.m) return;
+  mk.innerHTML = '';
+  if (S.mark) { hint.textContent = 'Mark mode: tap a word or drag across words, then pick a colour, highlight or underline below.'; if (S.fmt === 'png') return; }
+  else if (S.fmt === 'png') { hint.textContent = 'Changes show live. Drag on the preview to select an area, then tap Save Cropped.'; return; }
+  const info = slipCuts(S.m, S.cfg), n = info.pages.length;
+  if (!S.mark) hint.textContent = 'PDF preview: ' + n + (n === 1 ? ' page' : ' pages') + (info.fit ? ' (single long page)' : ' (red lines show where a new page starts)');
+  info.pages.slice(0, -1).forEach(([a, b], i) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;right:0;top:' + (b / S.m.H * 100) + '%;border-top:2px dashed #ef4444';
+    d.innerHTML = '<span style="position:absolute;right:4px;top:2px;background:#ef4444;color:#fff;font:700 11px Arial;padding:1px 6px;border-radius:6px">Page ' + (i + 2) + '</span>'; mk.appendChild(d); });
+}
+function slipReset() {
+  const S = window.__slip; if (!S) return; const cp = o => JSON.parse(JSON.stringify(o));
+  if (S.scope === 'entry') { S.diff = {}; slipEntrySave(S.ek, null); S.cfg = cp(S.global); }
+  else { S.global = slipDefaults(); try { localStorage.removeItem(SLIP_KEY); } catch (_) {} S.cfg = cp(S.global); }
+  S.msel = null; document.getElementById('slCtlBox').innerHTML = slipCtlHtml(S.cfg);
+  slipRender(); toast(S.scope === 'entry' ? 'This entry reset to the default design' : 'Reset to factory default');
+}
+const slName = () => safeName((document.getElementById('slName') || {}).value || (window.__slip && window.__slip.name) || 'Order');
+async function slipPngCanvas(crop) {
+  const S = window.__slip; let sel = null;
+  if (crop) { sel = S.sel; if (!sel || sel.w < 0.01 || sel.h < 0.01) { toast('Drag on the image to select an area first.'); return null; } }
+  toast('Preparing image...');
+  const cv = await renderOrderCanvas(S.list, S.cfg, S.cfg.q);
+  if (!sel) return cv;
+  const out = document.createElement('canvas'), x = Math.round(sel.x * cv.width), y = Math.round(sel.y * cv.height);
+  out.width = Math.max(1, Math.min(cv.width - x, Math.round(sel.w * cv.width))); out.height = Math.max(1, Math.min(cv.height - y, Math.round(sel.h * cv.height)));
+  out.getContext('2d').drawImage(cv, x, y, out.width, out.height, 0, 0, out.width, out.height);
+  return out;
+}
+async function slipSavePng(crop) {
+  try { const out = await slipPngCanvas(crop); if (!out) return; saveBlob(await cvBlob(out, 'image/png'), slName() + '.png'); toast('Image saved'); }
+  catch (e) { alert('Image could not be created: ' + e.message); }
+}
+async function slipSharePng() {
+  try {
+    const S = window.__slip, out = await slipPngCanvas(!!(S.sel && S.sel.w > 0.01 && S.sel.h > 0.01)); if (!out) return;
+    const f = new File([await cvBlob(out, 'image/png')], slName() + '.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(() => {}); else toast('Share is not supported here. Use Save.');
+  } catch (e) { alert('Image could not be created: ' + e.message); }
+}
+async function slipPdfFile() {
+  const S = window.__slip; toast('Preparing PDF...');
+  const cv = await renderOrderCanvas(S.list, S.cfg, S.cfg.qp, { noBorder: true });
+  const blob = await slipPdfBlob(cv, S.cfg); cv.width = cv.height = 1; return blob;
+}
+async function slipSavePdf() {
+  try { const b = await slipPdfFile(); saveBlob(b, slName() + '.pdf'); toast('PDF saved'); } catch (e) { alert('PDF could not be created: ' + e.message); }
+}
+async function slipSharePdf() {
+  try {
+    const b = await slipPdfFile(), f = new File([b], slName() + '.pdf', { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(() => {}); else toast('Share is not supported here. Use Save PDF.');
+  } catch (e) { alert('PDF could not be created: ' + e.message); }
 }
 
 async function showOrderPNG(ids) {
   const A = getActiveDB(), list = ids.map(i => A.orders.find(o => o.id === i)).filter(Boolean);
   if (!list.length) return toast('Nothing to save.');
   if (!ORDER_SLIP_HANDWRITTEN) return ordersSheetOut(list, true);
-  toast('Preparing image...');
-  const cv = await renderOrderCanvas(list);
-  return openPngModal(cv, orderFileName(list));
+  return openSlipStudio(ids, 'png');
 }
 async function openPngModal(cv, name) {
   window.__png = { cv, name, sel: null };
@@ -9039,9 +9471,9 @@ window[n]=function(){if(CAP){var c=document.getElementById('printContainer');CAP
 function grab(k,el){return new Promise(function(res){var btn=null;
 try{var cp=el&&el.closest&&el.closest('.oc-caps'),ac=cp&&cp.previousElementSibling,re=k==='pdf'?/PDF/:/PNG/;
 if(ac)for(var j=0;j<ac.children.length;j++){if(re.test(ac.children[j].textContent)){btn=ac.children[j];break}}}catch(e){}
-if(!btn){res(LAST);return}
+if(!btn){res('');return}
 CAP={html:''};try{btn.dispatchEvent(new MouseEvent('click',{bubbles:false,cancelable:true}))}catch(e){}
-var n=0,t=setInterval(function(){n++;if((CAP&&CAP.html)||n>40){clearInterval(t);var h=CAP?CAP.html:'';CAP=null;if(h)LAST=h;res(h||LAST)}},100)})}
+var n=0,t=setInterval(function(){n++;if((CAP&&CAP.html)||n>40){clearInterval(t);var h=CAP?CAP.html:'';CAP=null;if(h)LAST=h;res(h)}},100)})}
 function realBody(s,html){var d=dims(s),W=d[0],H=d[1],IN=s.mg,B=s.bs==='n'?0:s.bw,PAD=Math.max(s.pad,s.r>0?Math.round(s.r*.45):0),CH=IN+B+PAD,cw=Math.max(50,W-2*CH),ch=Math.max(50,H-2*CH-16);
 var h2=html.replace(/#printContainer|#pngStage/g,'#ocStage');
 var fr=B?'<div style="position:absolute;left:'+IN+'px;top:'+IN+'px;right:'+IN+'px;bottom:'+IN+'px;border:'+B+'px '+BM[s.bs]+' '+s.bcol+';border-radius:'+Math.max(0,s.r)+'px;'+(s.bs==='h'?'box-shadow:0 6px 18px rgba(0,0,0,.35);':'')+'"></div>':'';
@@ -9112,12 +9544,14 @@ var pv=document.getElementById('ocPv'),lab=ov.querySelector('.ut-pvlab');
 if(SRC.html){pv.style.cssText=pvStyle(S)+';padding:0!important;border:0!important;border-radius:4px;box-shadow:0 2px 14px rgba(0,0,0,.35)';pvSize(pv);
 if(!RAF)RAF=requestAnimationFrame(function(){RAF=0;var q=document.getElementById('ocPv');if(!q||!SRC.html)return;q.innerHTML=realBody(S,SRC.html);fit(q)});
 if(lab)lab.textContent='Live Preview · first page of this '+KK.toUpperCase()}
-else{pv.style.cssText=pvStyle(S);pvSize(pv);pv.innerHTML=pvBody(S);if(lab)lab.textContent='Live Preview'}}
+else{pv.style.cssText=pvStyle(S);pvSize(pv);pv.innerHTML='<div style="display:grid;place-items:center;height:100%;padding:16px;text-align:center;font:700 13px sans-serif">'+(SRC.fail?'Preview of this entry could not be loaded. Close this, open the entry\'s PDF/PNG once, then tap Customize again.':'Loading preview of this entry...')+'</div>';if(lab)lab.textContent='Live Preview of this entry'}}
 function lbl(){document.querySelectorAll('.oc-cap').forEach(function(b){var s=get(b.dataset.oc),n=b.querySelector('small');if(n)n.textContent=pn(b.dataset.oc,s.p)})}
 function close(){var ov=document.getElementById('ocOv');if(ov)ov.remove()}
-function open(k,el){if(document.getElementById('ocOv'))return;KK=k;S=get(k);SRC.html='';Z=1;try{RULES=(typeof o0==='function'?o0():'').replace(/#pngStage/g,'#ocStage')}catch(e){RULES=''}var ov=document.createElement('div');ov.className='ut-ov';ov.id='ocOv';ov.style.zIndex=10001;
+function open(k,el){if(document.getElementById('ocOv'))return;
+try{var cp0=el&&el.closest&&el.closest('.oc-caps'),ac0=cp0&&cp0.previousElementSibling;if(ac0&&window.openSlipStudio)for(var j0=0;j0<ac0.children.length;j0++){var b0=ac0.children[j0],m0=/^\s*(showOrderPNG|printOrders)\((.*)\)\s*;?\s*$/.exec(b0.getAttribute('onclick')||'');if(m0&&(k==='pdf'?/PDF/:/PNG/).test(b0.textContent)){var ids0=(new Function('return ['+m0[2]+']'))()[0];return openSlipStudio(ids0,k)}}}catch(e0){}
+KK=k;S=get(k);SRC.html='';SRC.fail=0;Z=1;try{RULES=(typeof o0==='function'?o0():'').replace(/#pngStage/g,'#ocStage')}catch(e){RULES=''}var ov=document.createElement('div');ov.className='ut-ov';ov.id='ocOv';ov.style.zIndex=10001;
 ov.innerHTML='<div class="ut-sheet" role="dialog" aria-modal="true" aria-label="Customize '+k.toUpperCase()+'">'+build(k)+'</div>';document.body.appendChild(ov);bindZoom(ov);refresh();
-grab(k,el).then(function(h){if(h&&document.getElementById('ocOv')){SRC.html=h;refresh()}});
+grab(k,el).then(function(h){if(!document.getElementById('ocOv'))return;if(h)SRC.html=h;else SRC.fail=1;refresh()});
 ov.addEventListener('click',function(e){if(e.target===ov)return close();var a=e.target.closest('[data-act]');
 if(a){var t=a.dataset.act;if(t==='x')close();else if(t==='ok'){put(KK,S);if(CUR&&K===KK)use(KK);close();lbl();try{toast('Theme saved for PDF & PNG')}catch(x){}}else if(t==='rs'){S=def(KK);refresh()}return}
 var p=e.target.closest('[data-p]');if(p){Object.assign(S,pre(KK,+p.dataset.p));refresh();return}
@@ -9127,7 +9561,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')close()});
 function caps(a,sm){return'<div class="oc-caps'+(sm?' sm':'')+'">'+a.map(function(k){return'<button type="button" class="oc-cap" data-oc="'+k+'" onclick="event.stopPropagation();OC.open(\''+k+'\',this)">'+'Customize '+k.toUpperCase()+'<small>'+pn(k,get(k).p)+'</small></button>'}).join('')+'</div>'}
 function has(n){return n&&n.classList&&n.classList.contains('oc-caps')}
 function scan(){var q=document.querySelectorAll('.actions');
-for(var i=0;i<q.length;i++){var a=q[i];if(a.closest('.ut-ov,#pngModal')||has(a.nextElementSibling))continue;var pdf=0,png=0;
+for(var i=0;i<q.length;i++){var a=q[i];if(a.closest('.ut-ov,#pngModal,#slipStudio')||has(a.nextElementSibling))continue;var pdf=0,png=0;
 for(var j=0;j<a.children.length;j++){var t=a.children[j].textContent;if(/PDF/.test(t))pdf=1;if(/PNG/.test(t))png=1}
 if(pdf||png)a.insertAdjacentHTML('afterend',caps((pdf?['pdf']:[]).concat(png?['png']:[]),!!a.closest('.item')))}
 var u=document.querySelector('.ut-bar');if(u&&!has(u.nextElementSibling))u.insertAdjacentHTML('afterend',caps(['pdf','png'],0))}
