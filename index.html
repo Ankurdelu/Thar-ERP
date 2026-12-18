@@ -1806,7 +1806,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.172';
+const APP_VER = 'V1.0.176';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -3754,7 +3754,7 @@ function homePage() {
   const fixAlert = (H.fixN && !isEmployeeMode) ? `<div style="background:rgba(244,63,94,.15); border:1px solid rgba(244,63,94,.4); color:var(--red); padding:12px; border-radius:12px; margin-bottom:16px; font-weight:800; display:flex; justify-content:space-between; align-items:center; gap:8px"><span>${H.fixN} work entr${H.fixN === 1 ? 'y has' : 'ies have'} a missing field, wrong Sub Order or unregistered name</span><button class="btn smallbtn danger" onclick="wl.st='fix';go('workList')">Fix now</button></div>` : '';
   const qtyAlert = (H.overQty && H.overQty.length && !isEmployeeMode) ? `<div style="background:rgba(244,63,94,.15); border:1px solid rgba(244,63,94,.4); color:var(--red); padding:12px; border-radius:12px; margin-bottom:16px; font-weight:800; display:flex; justify-content:space-between; align-items:center; gap:8px"><span>${H.overQty.length} entr${H.overQty.length === 1 ? 'y has' : 'ies have'} stage quantities exceeding the Total Quantity.</span><button class="btn smallbtn danger" onclick="wl.st='overQty';go('workList')">Fix now</button></div>` : '';
   const alertBtns = (fxN.length ? `<button class="btn danger" style="flex:1" onclick="homeOpen=homeOpen==='names'?'':'names';render()">Unregistered Names (${fxN.length}) ${homeOpen === 'names' ? '▲' : '▼'}</button>` : '') + (H.delayed.length ? `<button class="btn danger" style="flex:1" onclick="homeOpen=homeOpen==='work'?'':'work';render()">Delayed Work (${H.delayed.length}) ${homeOpen === 'work' ? '▲' : '▼'}</button>` : '') +
-    (H.late.length ? `<button class="btn danger" style="flex:1" onclick="homeOpen=homeOpen==='orders'?'':'orders';render()">Orders Late (${H.late.length}) ${homeOpen === 'orders' ? '▲' : '▼'}</button>` : '');
+    (H.late.length ? `<button class="btn danger" style="flex:1" onclick="homeOpen=homeOpen==='orders'?'':'orders';render()">Orders Late (${H.late.length}) ${homeOpen === 'orders' ? '▲' : '▼'}</button>` : '') + (window.xfHoldBtn ? window.xfHoldBtn() : '');
   return oldBanner() + backupAlert + folderBanner() + inboxCard() + dupAlert + fixAlert + qtyAlert + `
     <section class="card">
       <h3>Global Search</h3>
@@ -3767,6 +3767,7 @@ function homePage() {
     </section>` : ''}
     ${alertBtns ? `<div class="actions" style="margin-bottom:16px">${alertBtns}</div>` : ''}
     ${namesPanel}
+    ${window.xfHoldPanel ? window.xfHoldPanel() : ''}
     ${homeOpen === 'work' && H.delayed.length ? card('Delayed Work', H.delayed.slice(0, 30).map(x => workCard(x)).join('') + (H.delayed.length > 30 ? `<div class="small muted">Showing 30 of ${H.delayed.length}. Use Work List → Pending for all.</div>` : ''), 'border-left: 4px solid var(--red);') : ''}
     ${homeOpen === 'orders' && H.late.length ? card('Orders Late', H.late.slice(0, 30).map(o => orderCard(o)).join(''), 'border-left: 4px solid var(--red);') : ''}
   `;
@@ -12703,7 +12704,7 @@ function build() {
   /* reuse the robot drawing of the ERP Assistant header (ids renamed so the gradients still render) */
   const lg = document.querySelector('#taeBox .taeLg'), RB = lg ? lg.innerHTML.replace(/\b(rb|rv)h\b/g, '$1apx') : '';
   root = document.createElement('div'); root.id = 'apRoot'; root.className = 'hidden no-print';
-  root.innerHTML = '<aside class="apSb"><div class="apAi" id="apAi"><div class="apSecH"><span>Model and API Keys</span><button class="apBk" id="apBk" aria-label="Close menu">Close</button></div><div class="apSeg"><button data-pv="gemini">Gemini</button><button data-pv="grok">Llama (Groq)</button></div><div class="apKm" id="apKeyMask"></div><div class="apKl" id="apKeyList"></div><button id="apKeyNew" class="apDb apPri">Add API key</button><div class="apAiMsg" id="apAiMsg"></div></div><div class="apNav"><button class="apDb" id="apTheme">Theme</button><button class="apDb" id="apSettings">Settings</button></div><div class="apSecH" style="padding:0 12px;margin-top:6px"><span>Entry and Contractor Tools</span></div><div class="apCls"><button class="apDb" data-cls="format">Entry format</button><button class="apDb" data-cls="help">Help</button><button class="apDb" data-cls="brief">Brief me</button><button class="apDb" data-cls="drafts">Drafts</button><button class="apDb" data-cls="undo">Undo</button><button class="apDb" data-cls="redo">Redo</button></div><div class="apHist"><div class="apSecH"><span>Chat History</span><button class="apNew">New chat</button></div><input class="apSrch" placeholder="Search chats"><div class="apList"></div></div><div class="apFoot">Pinned chats are kept forever. Other chats auto-delete after 6 months.<br><a href="#" id="apMemB" style="color:var(--blue)">Memory</a></div></aside><div class="apBd"></div><section class="apMain"><header><button id="apMenu" aria-label="Chat history">☰</button><div class="taeCaps" id="apCaps">'+(window.__taeCap&&window.__taeCap.CAPS||['TAE','ITEM CODE','BUYER','ITEM NAME','SIZE','QUANTITY','CBM','SUPPLIER CODE / NAME','TARGET DISPATCH DATE']).map(function(c,i){return '<span class="taeCp" data-i="'+i+'">'+c+'</span>'}).join('')+'</div><button id="apX">✕</button></header><div class="apLog"></div><div class="apLs" id="apLs"></div><div class="apAtt" id="apAtt" hidden></div><div class="apF"><button type="button" class="att" id="apClr" aria-label="Clear" title="Clear">'+X_ICO+'</button><textarea id="apIn" rows="1" placeholder="Ask anything…"></textarea><button type="button" class="att" id="apDoc" aria-label="Attach PDF or photo" title="Attach PDF or photo">'+EN_CLIP+'</button><button type="button" class="att" id="apCam" aria-label="Camera: scan order sheet" title="Camera: scan order sheet">'+EN_LENS+'</button><button class="mic" id="apMic" aria-label="Voice typing" title="Voice typing: speak and the text appears in the box">'+MIC+'</button><button type="button" class="lv" id="apLive" aria-label="Live voice conversation" title="Live voice chat: Gemini Live jaisa baat-cheet"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="3" height="6" rx="1.5"/><rect x="8" y="5" width="3" height="14" rx="1.5"/><rect x="13" y="8" width="3" height="8" rx="1.5"/><rect x="18" y="4" width="3" height="16" rx="1.5"/></svg></button><button class="go" id="apGo" aria-label="Send">'+SEND+'</button></div><input type="file" id="apFileCam" accept="image/*" capture="environment" style="display:none"><input type="file" id="apFileDoc" accept="application/pdf,image/*" multiple style="display:none"></section>';
+  root.innerHTML = '<aside class="apSb"><div class="apAi" id="apAi"><div class="apSecH"><span>Model and API Keys</span><button class="apBk" id="apBk" aria-label="Close menu">Close</button></div><div class="apSeg"><button data-pv="gemini">Gemini</button><button data-pv="grok">Llama (Groq)</button></div><div class="apKm" id="apKeyMask"></div><div class="apKl" id="apKeyList"></div><button id="apKeyNew" class="apDb apPri">Add API key</button><div class="apAiMsg" id="apAiMsg"></div></div><div class="apNav"><button class="apDb" id="apTheme">Theme</button><button class="apDb" id="apSettings">Settings</button></div><div class="apSecH" style="padding:0 12px;margin-top:6px"><span>Entry and Contractor Tools</span></div><div class="apCls"><button class="apDb" data-cls="format">Entry format</button><button class="apDb" data-cls="help">Help</button><button class="apDb" data-cls="brief">Brief me</button><button class="apDb" data-cls="drafts">Drafts</button><button class="apDb" data-cls="undo">Undo</button><button class="apDb" data-cls="redo">Redo</button></div><div class="apHist"><div class="apSecH"><span>Chat History</span><button class="apNew">New chat</button></div><input class="apSrch" placeholder="Search chats"><div class="apList"></div></div><div class="apFoot">Pinned chats are kept forever. Other chats auto-delete after 6 months.<br><a href="#" id="apMemB" style="color:var(--blue)">Memory</a></div></aside><div class="apBd"></div><section class="apMain"><header><button id="apMenu" aria-label="Chat history">☰</button><div class="taeCaps" id="apCaps">'+(window.__taeCap&&window.__taeCap.CAPS||['TAE','ITEM CODE','BUYER','ITEM NAME','SIZE','QUANTITY','CBM','SUPPLIER CODE / NAME','TARGET DISPATCH DATE']).map(function(c,i){return '<span class="taeCp" data-i="'+i+'">'+c+'</span>'}).join('')+'</div><button id="apX">✕</button></header><div class="apLog"></div><div class="apLs" id="apLs"></div><div class="apAtt" id="apAtt" hidden></div><div class="apF"><button type="button" class="att" id="apClr" aria-label="Clear" title="Clear">'+X_ICO+'</button><textarea id="apIn" rows="1" placeholder="Ask anything…"></textarea><button type="button" class="att" id="apDoc" aria-label="Attach PDF or photo" title="Attach PDF or photo">'+EN_CLIP+'</button><button type="button" class="att" id="apCam" aria-label="Camera: scan order sheet" title="Camera: scan order sheet">'+EN_LENS+'</button><button class="mic" id="apMic" aria-label="Voice typing" title="Voice typing: speak and the text appears in the box">'+MIC+'</button><button type="button" class="lv" id="apLive" aria-label="Live voice conversation" title="Live voice conversation"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="3" height="6" rx="1.5"/><rect x="8" y="5" width="3" height="14" rx="1.5"/><rect x="13" y="8" width="3" height="8" rx="1.5"/><rect x="18" y="4" width="3" height="16" rx="1.5"/></svg></button><button class="go" id="apGo" aria-label="Send">'+SEND+'</button></div><input type="file" id="apFileCam" accept="image/*" capture="environment" style="display:none"><input type="file" id="apFileDoc" accept="application/pdf,image/*" multiple style="display:none"></section>';
   root.insertAdjacentHTML('beforeend', MEMP); root.insertAdjacentHTML('beforeend', KMOD); document.body.appendChild(root); try { lvBuild(); } catch (e) { console.error('live voice ui', e); }
   try { const A = window.TAE_ASSISTANT; if (A && !A.__apSay) { const o = A.say; A.say = function (t) { eSay(t); return true; }; A.__apSay = 1; }
     if (A && A.log && !A.log.__ap) { const op = A.log.push; A.log.push = function (m) { const r = op.apply(this, arguments); try { if (m && m.who === 'b') eSay(m.text || '', { html: m.html, cc: m.chips }); } catch (e) { } return r; }; A.log.__ap = 1; } } catch (e) { }
@@ -15868,6 +15869,594 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
     for(var i=0;i<m.length;i++){for(var j=0;j<m[i].addedNodes.length;j++){var n=m[i].addedNodes[j];
       if(n.nodeType===1&&(n.matches('.split-row')||n.querySelector('.split-row'))){setTimeout(decorate,0);return;}}}
   }).observe(document.documentElement,{childList:true,subtree:true});
+})();
+</script>
+<script id="xferModule">
+(function () {
+  'use strict';
+  var ST = [['sanding', 'Sanding'], ['polish', 'Polish'], ['carpenter', 'Balance']];
+  var IDK = ['itemCode', 'itemName', 'size', 'sizeUnit', 'buyer', 'cbm', 'woodSupplier', 'targetDate'];
+  var EPS = 1e-9;
+
+  function E(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function nz(s) { return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' '); }
+  function num(v) { v = Number(v); return isFinite(v) ? v : 0; }
+  function r3(v) { return Math.round(v * 1000) / 1000; }
+  function cl(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+  function canon(o) {
+    return JSON.stringify(o == null ? null : o, function (k, v) {
+      if (k === '_u') return undefined;
+      if (v && typeof v === 'object' && !Array.isArray(v)) { var r = {}; Object.keys(v).sort().forEach(function (x) { r[x] = v[x]; }); return r; }
+      return v;
+    });
+  }
+  function sum(a, k) { return a.reduce(function (t, x) { return t + num(x[k]); }, 0); }
+  function holds() { if (!Array.isArray(db.holds)) db.holds = []; return db.holds; }
+  function xfers() { if (!Array.isArray(db.xfers)) db.xfers = []; return db.xfers; }
+  function admin() {
+    if (isViewMode || isEmployeeMode) { toast('Only the admin can do this.'); return false; }
+    return true;
+  }
+  function askKey(title) {
+    if (typeof window.mkAsk === 'function') return window.mkAsk(title);
+    return needPin(title, 'Confirm');
+  }
+  function normTae(s) { return String(s || '').trim().toUpperCase().replace(/\bTAE\s*\/?\s*/g, 'TAE/'); }
+  function wlabel(w) { return (w && (w.subOrder || w.orderNo)) || '-'; }
+
+  /* ---------- containers: a work entry or a hold record ---------- */
+  function getC(kind, idv) {
+    return kind === 'hold' ? holds().find(function (h) { return h.id === idv; }) : db.work.find(function (w) { return w.id === idv; });
+  }
+  function ensure(c) {
+    ST.forEach(function (s) {
+      var k = s[0] + 'Splits', a = c[k];
+      if (!(Array.isArray(a) && a.length)) c[k] = (typeof splitsOf === 'function' && c.orderNo !== undefined && !c.parts ? splitsOf(c, s[0]) : (a || [])).map(cl);
+    });
+    return c;
+  }
+
+  /* take pcs out of a container. picks: {stage: [{i, move}]} -> returns {stage: [rows]} */
+  function take(c, picks) {
+    var out = { sanding: [], polish: [], carpenter: [] }, movedDone = 0;
+    ST.forEach(function (s) {
+      var st = s[0], arr = c[st + 'Splits'], list = picks[st] || [];
+      list.forEach(function (p) {
+        var row = arr[p.i]; if (!row) return;
+        var m = Math.min(num(p.move), num(row.qty)); if (m <= EPS) return;
+        var md = Math.min(num(row.done), m), mv = cl(row);
+        mv.qty = r3(m); mv.done = r3(md); out[st].push(mv);
+        row.qty = r3(num(row.qty) - m); row.done = r3(num(row.done) - md); movedDone += md;
+      });
+      c[st + 'Splits'] = arr.filter(function (r) { return num(r.qty) > EPS; });
+    });
+    return { rows: out, done: movedDone };
+  }
+  /* put rows into a container, merging identical rows */
+  function put(c, rows) {
+    ST.forEach(function (s) {
+      var st = s[0], arr = c[st + 'Splits'] = c[st + 'Splits'] || [];
+      (rows[st] || []).forEach(function (r) {
+        var ex = arr.find(function (x) {
+          return nz(x.name) === nz(r.name) && nz(x.link) === nz(r.link) && nz(x.linkSrc) === nz(r.linkSrc) &&
+            (st !== 'carpenter' || (String(x.date || '') === String(r.date || '') && nz(x.supplier) === nz(r.supplier)));
+        });
+        if (ex) { ex.qty = r3(num(ex.qty) + num(r.qty)); ex.done = r3(num(ex.done) + num(r.done)); }
+        else arr.push(cl(r));
+      });
+    });
+  }
+  function totalPcs(rows) { var t = 0; ST.forEach(function (s) { t += sum(rows[s[0]] || [], 'done'); }); return t; }
+
+  /* clear "from" links that no longer match the pieces that really exist */
+  function fixLinks(x) {
+    var sand = x.sandingSplits || [], pol = x.polishSplits || [], carp = x.carpenterSplits || [];
+    var g = {}; pol.forEach(function (r) { if (r.link) g[nz(r.link)] = (g[nz(r.link)] || 0) + num(r.done); });
+    Object.keys(g).forEach(function (k) {
+      var have = sum(sand.filter(function (s) { return nz(s.name) === k; }), 'done');
+      if (g[k] > have + EPS) pol.forEach(function (r) { if (nz(r.link) === k) r.link = ''; });
+    });
+    var c = {}; carp.forEach(function (r) { if (r.link) { var k = nz(r.link) + '|' + nz(r.linkSrc); c[k] = (c[k] || 0) + num(r.done); } });
+    Object.keys(c).forEach(function (k) {
+      var p = k.split('|'), have = sum(pol.filter(function (s) { return nz(s.name) === p[0] && (!p[1] || nz(s.link) === p[1]); }), 'done');
+      if (c[k] > have + EPS) carp.forEach(function (r) { if (nz(r.link) + '|' + nz(r.linkSrc) === k) { r.link = ''; r.linkSrc = ''; } });
+    });
+    var h = {}; carp.forEach(function (r) { if (r.link) h[nz(r.link)] = (h[nz(r.link)] || 0) + num(r.done); });
+    Object.keys(h).forEach(function (k) {
+      var have = sum(pol.filter(function (s) { return nz(s.name) === k; }), 'done');
+      if (h[k] > have + EPS) carp.forEach(function (r) { if (nz(r.link) === k) { r.link = ''; r.linkSrc = ''; } });
+    });
+  }
+  function refresh(x) {
+    inval(x);
+    var st = statusOf(x), was = !!x.workComplete;
+    x.workComplete = st.complete; x.packingStatus = st.complete ? 'Send' : 'Pending';
+    if (!st.complete) delete x.completedOn; else stampDone(x, was);
+    slim(x); inval(x);
+  }
+  function unflag(x, rows) {
+    if (rows.sanding.length) delete x.noSanding;
+    if (rows.polish.length) delete x.noPolish;
+    if (rows.carpenter.length) { delete x.noBalance; x.fitDate = ''; }
+  }
+
+  /* ---------- apply snapshots (used by transfer, undo and redo) ---------- */
+  function applyWork(idv, snap) {
+    var i = db.work.findIndex(function (w) { return w.id === idv; });
+    if (snap == null) {
+      if (i < 0) return;
+      db.work = db.work.filter(function (w) { return w.id !== idv; });
+      untouch('work', idv); try { cloudDeleteDoc('work', idv); } catch (e) { }
+      if (db.deleted) db.deleted[idv] = Date.now();
+      if (viewWorkId === idv) { viewWorkId = null; tab = 'home'; }
+      return;
+    }
+    var o = cl(snap);
+    if (i >= 0) db.work[i] = o; else { db.work.push(o); if (db.deleted) delete db.deleted[idv]; }
+    inval(o); touch('work', o);
+  }
+  function applyHold(idv, snap) {
+    var a = holds(), i = a.findIndex(function (h) { return h.id === idv; });
+    if (snap == null) { if (i >= 0) a.splice(i, 1); return; }
+    if (i >= 0) a[i] = cl(snap); else a.push(cl(snap));
+  }
+  function applyMap(m) {
+    Object.keys(m.work || {}).forEach(function (k) { applyWork(k, m.work[k]); });
+    Object.keys(m.holds || {}).forEach(function (k) { applyHold(k, m.holds[k]); });
+  }
+  function currentOf(m) {
+    var r = {};
+    Object.keys(m.work || {}).forEach(function (k) { r['w:' + k] = cl(db.work.find(function (w) { return w.id === k; }) || null); });
+    Object.keys(m.holds || {}).forEach(function (k) { r['h:' + k] = cl(holds().find(function (h) { return h.id === k; }) || null); });
+    return r;
+  }
+  function conflicts(expect) {
+    var cur = currentOf(expect), out = [];
+    Object.keys(expect.work || {}).forEach(function (k) { if (canon(cur['w:' + k]) !== canon(expect.work[k])) out.push(lbl(cur['w:' + k] || expect.work[k])); });
+    Object.keys(expect.holds || {}).forEach(function (k) { if (canon(cur['h:' + k]) !== canon(expect.holds[k])) out.push('Hold ' + lbl(cur['h:' + k] || expect.holds[k])); });
+    return out;
+  }
+  function lbl(o) { return o ? (o.subOrder || o.fromSub || o.orderNo || o.itemCode || 'entry') : 'entry'; }
+
+  /* ---------- dialog ---------- */
+  var S = null;   // dialog state
+  function close() { var m = document.getElementById('xfBox'); if (m) m.remove(); S = null; }
+  function targetsFor(code, exceptId) {
+    return db.work.filter(function (w) { return w.id !== exceptId && nz(w.itemCode) === nz(code); })
+      .sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); }).slice(0, 80);
+  }
+  function rowHtml(st, i, r) {
+    var q = num(r.qty), d = num(r.done), def = d > 0 ? d : q;
+    return '<div class="xf-r"><label class="xf-l"><input type="checkbox" class="xf-ck" data-s="' + st + '" data-i="' + i + '"><span><b>' + E(r.name || '-') + '</b>' +
+      (r.link ? ' <small style="color:var(--amber)">from ' + E(r.link) + '</small>' : '') + (r.supplier ? ' <small class="muted">· ' + E(r.supplier) + '</small>' : '') +
+      '<br><small class="muted">Allocated ' + q + ' · Done ' + d + (r.date ? ' · ' + E(r.date) : '') + '</small></span></label>' +
+      '<input type="number" class="xf-q" data-s="' + st + '" data-i="' + i + '" min="0" max="' + q + '" step="any" value="' + def + '" inputmode="decimal"></div>';
+  }
+  function open(mode, kind, idv, opt) {
+    if (!admin()) return;
+    var c = getC(kind, idv); if (!c) return toast('Entry not found.');
+    var work = kind === 'work'; c = cl(c); if (work) ensure(c);
+    var code = c.itemCode, ts = targetsFor(code, work ? idv : null);
+    ST.forEach(function (s) { c[s[0] + 'Splits'] = c[s[0] + 'Splits'] || []; });
+    var total = 0; ST.forEach(function (s) { total += c[s[0] + 'Splits'].length; });
+    if (!total) return toast('This entry has no Sanding, Polish or Balance rows to move.');
+    S = { mode: mode, kind: kind, id: idv, step: 0, dst: opt && opt.dst || '', rows: { sanding: c.sandingSplits, polish: c.polishSplits, carpenter: c.carpenterSplits }, srcT: work ? totals(c) : null };
+    if (kind === 'hold' && !S.dst && c.fromWorkId && ts.some(function (w) { return w.id === c.fromWorkId; })) S.dst = c.fromWorkId;
+    var title = mode === 'hold' ? 'Put pieces on Hold' : kind === 'hold' ? 'Release from Hold' : 'Transfer pieces';
+    var from = work ? (c.orderNo + ' · ' + wlabel(c)) : ('Hold · from ' + (c.fromSub || c.fromOrderNo || '-'));
+    var h = '<div class="modal-backdrop" id="xfBox" style="z-index:150"><section class="card record-modal" style="width:min(540px,100%)">' +
+      '<h3 style="margin:0 0 4px">' + title + '</h3><p class="small muted" style="margin:0 0 10px">From <b>' + E(from) + '</b> · Item <b>' + E(code || '-') + '</b>' + (work ? ' · Total ' + E(c.qty) : '') + '</p>' +
+      '<div style="display:flex;gap:8px;margin-bottom:8px"><button type="button" class="btn smallbtn" id="xfAll">Select all</button><button type="button" class="btn smallbtn" id="xfNone">Clear</button></div>';
+    ST.forEach(function (s) {
+      var arr = c[s[0] + 'Splits'];
+      h += '<div class="dsec" style="margin:8px 0"><h4 style="margin:0 0 6px">' + s[1] + '</h4>' + (arr.length ? arr.map(function (r, i) { return rowHtml(s[0], i, r); }).join('') : '<small class="muted">No entry</small>') + '</div>';
+    });
+    h += '<div id="xfHint" class="small" style="color:var(--amber);margin:6px 0;font-weight:600"></div>';
+    h += '<h4 style="margin:12px 0 6px">Move to</h4>';
+    if (mode !== 'hold') {
+      h += '<label class="xf-d"><input type="radio" name="xfDst" value="ex"' + (ts.length ? ' checked' : ' disabled') + '> Another sub order with the same item code</label>' +
+        '<div class="field" id="xfExBox" style="margin:4px 0 8px"><select id="xfEx">' + (ts.length ? ts.map(function (w) {
+          var s = statusOf(w); return '<option value="' + E(w.id) + '"' + (S.dst === w.id ? ' selected' : '') + '>' + E(wlabel(w)) + ' · ' + E(w.orderNo) + ' · total ' + E(w.qty) + ' · done ' + s.fit + (kind === 'hold' && w.id === c.fromWorkId ? ' · original' : '') + '</option>';
+        }).join('') : '<option value="">No other sub order has this item code yet</option>') + '</select></div>' +
+        '<label class="xf-d"><input type="radio" name="xfDst" value="new"' + (ts.length ? '' : ' checked') + '> New sub order (not entered yet)</label>' +
+        '<div id="xfNewBox" style="margin:4px 0 8px"><div class="field"><label>TAE No.</label><input id="xfNo1" value="TAE/" autocapitalize="characters"></div>' +
+        '<div class="field"><label>Sub Order</label><input id="xfNo2" value="TAE/" autocapitalize="characters"></div>' +
+        '<div class="field"><label>Total Qty of that sub order</label><input id="xfNq" type="number" min="1" step="any" inputmode="decimal" value="' + E(c.qty || c.srcQty || '') + '"></div>' +
+        '<div class="field"><label>CBM (optional)</label><input id="xfNc" value=""></div></div>';
+    }
+    h += '<label class="xf-d"><input type="radio" name="xfDst" value="hold"' + (mode === 'hold' ? ' checked' : '') + (kind === 'hold' ? ' disabled' : '') + '> Hold (park for later, same item code)</label>' +
+      '<div class="field" style="margin-top:8px"><label>Note (optional)</label><input id="xfNote" placeholder="Reason, e.g. wrong TAE"></div>' +
+      '<div id="xfMsg" style="margin:8px 0;font-weight:700"></div>' +
+      '<div class="actions"><button type="button" class="btn primary" id="xfGo" style="flex:1">Review</button><button type="button" class="btn" id="xfNo" style="flex:1">Cancel</button></div></section></div>';
+    var old = document.getElementById('xfBox'); if (old) old.remove();
+    document.body.insertAdjacentHTML('beforeend', h);
+    var box = document.getElementById('xfBox');
+    S.defQ = {}; box.querySelectorAll('.xf-q').forEach(function (q) { S.defQ[q.dataset.s + q.dataset.i] = q.value; });
+    function sync() {
+      var v = (box.querySelector('input[name=xfDst]:checked') || {}).value;
+      var a = document.getElementById('xfExBox'), b = document.getElementById('xfNewBox');
+      if (a) a.style.display = v === 'ex' ? '' : 'none'; if (b) b.style.display = v === 'new' ? '' : 'none';
+    }
+    sync();
+    box.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.name === 'xfDst') { sync(); fit(0); }
+      else if (t.id === 'xfEx') fit(0);
+      else if (t.classList && t.classList.contains('xf-ck')) fit(sIdx(t.dataset.s));
+      reset();
+    });
+    box.addEventListener('input', function (e) {
+      if (e.target.classList.contains('xf-q')) { var ck = box.querySelector('.xf-ck[data-s="' + e.target.dataset.s + '"][data-i="' + e.target.dataset.i + '"]'); if (ck) ck.checked = num(e.target.value) > 0; fit(sIdx(e.target.dataset.s)); }
+      if (e.target.id === 'xfNo1') { var s2 = document.getElementById('xfNo2'), cur = s2.value.trim(); if (!cur || /^tae\/?$/i.test(cur) || cur.indexOf(normTae(e.target.value) + '/') === 0 || /^TAE\/\d+\/?$/i.test(cur)) { s2.value = normTae(e.target.value).replace(/\/+$/, '') + '/'; } }
+      reset();
+    });
+    document.getElementById('xfAll').onclick = function () { box.querySelectorAll('.xf-ck').forEach(function (k) { k.checked = true; }); box.querySelectorAll('.xf-q').forEach(function (q) { var v = S.defQ[q.dataset.s + q.dataset.i]; if (v != null) q.value = v; }); fit(0); reset(); };
+    document.getElementById('xfNone').onclick = function () { box.querySelectorAll('.xf-ck').forEach(function (k) { k.checked = false; }); var hh = document.getElementById('xfHint'); if (hh) hh.textContent = ''; reset(); };
+    document.getElementById('xfNo').onclick = close;
+    document.getElementById('xfGo').onclick = go;
+    box.addEventListener('mousedown', function (e) { if (e.target === box) close(); });
+  }
+  /* ---------- chain rule: Polish <= Sanding, Balance <= Polish (pcs done) ---------- */
+  function totals(c) {
+    var d = {}, n = {};
+    ST.forEach(function (s) { var a = (c && c[s[0] + 'Splits']) || []; d[s[0]] = sum(a, 'done'); n[s[0]] = a.length; });
+    return { d: d, n: n };
+  }
+  function sIdx(st) { for (var i = 0; i < ST.length; i++) if (ST[i][0] === st) return i; return 0; }
+  function selMoved(box) {
+    var o = { sanding: [], polish: [], carpenter: [] };
+    ST.forEach(function (s) {
+      box.querySelectorAll('.xf-ck[data-s="' + s[0] + '"]').forEach(function (ck) {
+        var i = Number(ck.dataset.i), inp = box.querySelector('.xf-q[data-s="' + s[0] + '"][data-i="' + i + '"]'), r = S.rows[s[0]][i];
+        if (inp && r) o[s[0]].push({ ck: ck, inp: inp, done: num(r.done) });
+      });
+    });
+    return o;
+  }
+  function movedDone(list) { return list.reduce(function (t, x) { return t + (x.ck.checked ? Math.min(x.done, num(x.inp.value)) : 0); }, 0); }
+  function anyRows(list) { return list.some(function (x) { return x.ck.checked && num(x.inp.value) > 0; }); }
+  function destInfo(box) {
+    var v = (box.querySelector('input[name=xfDst]:checked') || {}).value;
+    if (v === 'new') return { t: totals(null) };
+    if (v === 'ex') {
+      var w = db.work.find(function (x) { return x.id === (document.getElementById('xfEx') || {}).value; });
+      if (w) { var d = cl(w); ensure(d); return { t: totals(d) }; }
+    }
+    return { free: true };
+  }
+  function adjust(list, tgt) {
+    var cur = movedDone(list), i, x;
+    if (tgt < cur) {
+      var need = cur - tgt;
+      for (i = list.length - 1; i >= 0 && need > EPS; i--) {
+        x = list[i]; if (!x.ck.checked) continue;
+        var md = Math.min(x.done, num(x.inp.value)); if (md <= 0) continue;
+        var cut = Math.min(md, need), nv = r3(md - cut); x.inp.value = nv; x.ck.checked = nv > 0; need -= cut;
+      }
+    } else {
+      var add = tgt - cur;
+      for (i = 0; i < list.length && add > EPS; i++) {
+        x = list[i]; var m2 = x.ck.checked ? Math.min(x.done, num(x.inp.value)) : 0, room = x.done - m2; if (room <= 0) continue;
+        var g = Math.min(room, add); x.inp.value = r3(m2 + g); x.ck.checked = true; add -= g;
+      }
+    }
+  }
+  /* keep the pcs of each later stage inside what is possible. from = stage the user just changed */
+  function fit(from) {
+    if (!S) return; var box = document.getElementById('xfBox'); if (!box) return;
+    var sel = selMoved(box), dest = destInfo(box), notes = [];
+    for (var k = Math.max(from, 1); k < ST.length; k++) {
+      var a = ST[k - 1], b = ST[k], mPrev = movedDone(sel[a[0]]), prevRows = anyRows(sel[a[0]]), lo = 0, hi = Infinity;
+      if (S.srcT && S.srcT.n[a[0]] > 0) lo = Math.max(0, S.srcT.d[b[0]] - S.srcT.d[a[0]] + mPrev);
+      if (dest.t && (dest.t.n[a[0]] > 0 || prevRows)) hi = Math.max(0, dest.t.d[a[0]] + mPrev - dest.t.d[b[0]]);
+      var list = sel[b[0]], cur = movedDone(list), avail = list.reduce(function (t, x) { return t + x.done; }, 0), tgt = cur;
+      if (cur > hi + EPS) { tgt = hi; notes.push(b[1] + ' limited to ' + r3(hi) + ' pcs, it cannot be more than ' + a[1] + ' (' + r3(mPrev) + ' pcs).'); }
+      else if (k > from && cur < lo - EPS) { tgt = Math.min(lo, avail); notes.push(b[1] + ' set to ' + r3(tgt) + ' pcs so the old sub order is not left with more ' + b[1] + ' than ' + a[1] + '.'); }
+      if (Math.abs(tgt - cur) > EPS) adjust(list, tgt);
+    }
+    var h = document.getElementById('xfHint'); if (h) h.innerHTML = notes.map(E).join('<br>');
+  }
+  /* returns an error text when this move would leave a later stage with more pcs than the stage before it */
+  function chainErr(now, was, label, side) {
+    for (var k = 1; k < ST.length; k++) {
+      var a = ST[k - 1], b = ST[k];
+      if (!((side === 'src' ? was : now).n[a[0]] > 0)) continue;
+      var exNow = now.d[b[0]] - now.d[a[0]], exWas = was ? was.d[b[0]] - was.d[a[0]] : 0;
+      if (exNow > Math.max(exWas, 0) + EPS) {
+        return side === 'src'
+          ? 'After this move ' + label + ' would keep ' + b[1] + ' ' + r3(now.d[b[0]]) + ' pcs but ' + a[1] + ' only ' + r3(now.d[a[0]]) + ' pcs. Move ' + r3(exNow) + ' more ' + b[1] + ' pcs, or move fewer ' + a[1] + ' pcs.'
+          : label + ' would have ' + b[1] + ' ' + r3(now.d[b[0]]) + ' pcs but ' + a[1] + ' only ' + r3(now.d[a[0]]) + ' pcs. A later stage cannot have more pcs than the stage before it (Sanding, Polish, Balance). Move ' + r3(exNow) + ' fewer ' + b[1] + ' pcs, or move more ' + a[1] + ' pcs.';
+      }
+    }
+    return '';
+  }
+  function msg(h, bad) { var m = document.getElementById('xfMsg'); if (m) { m.innerHTML = h; m.style.color = bad ? 'var(--red)' : 'var(--green2)'; } }
+  function reset() { if (!S) return; S.step = 0; S.plan = null; var g = document.getElementById('xfGo'); if (g) g.textContent = 'Review'; msg('', false); }
+
+  function readForm() {
+    var box = document.getElementById('xfBox'), picks = { sanding: [], polish: [], carpenter: [] }, n = 0, bad = '';
+    box.querySelectorAll('.xf-ck:checked').forEach(function (k) {
+      var q = box.querySelector('.xf-q[data-s="' + k.dataset.s + '"][data-i="' + k.dataset.i + '"]'), m = num(q.value), max = num(q.max);
+      if (!(m > 0)) return; if (m > max + EPS) { bad = 'Move qty cannot be more than the allocated qty (' + max + ').'; return; }
+      picks[k.dataset.s].push({ i: Number(k.dataset.i), move: m }); n++;
+    });
+    return { picks: picks, n: n, bad: bad, dst: (box.querySelector('input[name=xfDst]:checked') || {}).value, note: (document.getElementById('xfNote').value || '').trim() };
+  }
+  function lines(rows) {
+    var out = [];
+    ST.forEach(function (s) { (rows[s[0]] || []).forEach(function (r) { out.push(s[1] + ': ' + (r.name || '-') + ' ' + r.done + ' done' + (num(r.qty) > num(r.done) ? ' / ' + r.qty + ' allocated' : '')); }); });
+    return out;
+  }
+  function build() {
+    var f = readForm(); if (f.bad) return { err: f.bad };
+    if (!f.n) return { err: 'Tick at least one row and enter the pcs to move.' };
+    if (!f.dst) return { err: 'Choose where to move the pieces.' };
+    var kind = S.kind, srcOrig = getC(kind, S.id); if (!srcOrig) return { err: 'Entry not found.' };
+    var src = cl(srcOrig); if (kind === 'work') ensure(src);
+    ST.forEach(function (s) { src[s[0] + 'Splits'] = src[s[0] + 'Splits'] || []; });
+    var srcT0 = kind === 'work' ? totals(src) : null, dstT0 = null;
+    var t = take(src, f.picks), warn = [], before = { work: {}, holds: {} }, after = { work: {}, holds: {} }, dstLabel = '', dstWork = null;
+    if (kind === 'work') { before.work[srcOrig.id] = cl(srcOrig); } else { before.holds[srcOrig.id] = cl(srcOrig); }
+    var moved = t.rows, pcs = totalPcs(moved), idt = {};
+    IDK.forEach(function (k) { idt[k] = srcOrig[k]; });
+    if (f.dst === 'hold') {
+      var hold = { id: id(), status: 'open', at: Date.now(), note: f.note, itemCode: srcOrig.itemCode, itemName: srcOrig.itemName, size: srcOrig.size, sizeUnit: srcOrig.sizeUnit, buyer: srcOrig.buyer,
+        cbm: srcOrig.cbm, woodSupplier: srcOrig.woodSupplier, targetDate: srcOrig.targetDate, srcQty: srcOrig.qty, fromOrderNo: srcOrig.orderNo, fromSub: srcOrig.subOrder, fromWorkId: srcOrig.id,
+        sandingSplits: moved.sanding, polishSplits: moved.polish, carpenterSplits: moved.carpenter };
+      before.holds[hold.id] = null; after.holds[hold.id] = cl(hold); dstLabel = 'Hold';
+    } else {
+      var dst;
+      if (f.dst === 'ex') {
+        var did = (document.getElementById('xfEx') || {}).value; var orig = db.work.find(function (w) { return w.id === did; });
+        if (!orig) return { err: 'Select the sub order to move to.' };
+        if (orig.id === srcOrig.id) return { err: 'Source and destination are the same entry.' };
+        if (nz(orig.itemCode) !== nz(srcOrig.itemCode)) return { err: 'Item code does not match.' };
+        dst = cl(orig); ensure(dst); before.work[orig.id] = cl(orig); dstT0 = totals(dst);
+      } else {
+        var no1 = normTae(document.getElementById('xfNo1').value).replace(/\/+$/, ''), no2 = normTae(document.getElementById('xfNo2').value).replace(/\/+$/, ''), nq = num(document.getElementById('xfNq').value);
+        if (!normT(no1)) return { err: 'Enter the TAE number.' };
+        if (!normT(no2)) return { err: 'Enter the Sub Order (example TAE/2905/4).' };
+        if (no2.toLowerCase() === no1.toLowerCase()) return { err: 'Sub Order must be different from the TAE number.' };
+        if (!(nq > 0)) return { err: 'Enter the total qty of that sub order.' };
+        if (dupFind(no1, srcOrig.itemCode, no2) || itemDupFind(no1, srcOrig.itemCode, null)) return { err: 'This item code already has an entry in ' + no1 + '. Choose it from the list instead of creating a new one.' };
+        var cb = (document.getElementById('xfNc').value || '').trim();
+        if (!cb && srcOrig.cbm && num(srcOrig.qty || srcOrig.srcQty) > 0 && isFinite(Number(srcOrig.cbm))) cb = String(r3(Number(srcOrig.cbm) * nq / num(srcOrig.qty || srcOrig.srcQty)));
+        dst = { id: id(), orderNo: no1, subOrder: no2, qty: String(nq), date: todayStr(), qcV: 2, sandingSplits: [], polishSplits: [], carpenterSplits: [] };
+        IDK.forEach(function (k) { if (idt[k] != null && idt[k] !== '') dst[k] = idt[k]; });
+        if (cb) dst.cbm = cb; before.work[dst.id] = null; dstT0 = totals(null);
+      }
+      put(dst, moved); unflag(dst, moved); fixLinks(dst); refresh(dst); dstWork = dst; dstLabel = wlabel(dst); after.work[dst.id] = cl(dst);
+      for (var i = 0; i < ST.length; i++) {
+        var k = ST[i][0], dn = sum(dst[k + 'Splits'], 'done'), tq = num(dst.qty);
+        if (dn > tq + EPS) {
+          var mv = sum(moved[k], 'done'), had = dn - mv, free = Math.max(tq - had, 0);
+          return { title: 'Quantity exceeded', err: ST[i][1] + ' on ' + wlabel(dst) + ' cannot take these pcs.\nTotal quantity of that sub order: ' + r3(tq) + '\nAlready entered in ' + ST[i][1] + ': ' + r3(had) + '\nYou are moving: ' + r3(mv) + '\nThat makes ' + r3(dn) + ', which is ' + r3(dn - tq) + ' pcs more than the total.\nOnly ' + r3(free) + ' pcs can be added.\nMove fewer pcs, or open that sub order and put its wrong entry on Hold first.' };
+        }
+      }
+      var ceD = chainErr(totals(dst), dstT0, wlabel(dst), 'dst'); if (ceD) return { title: 'Pieces do not match', err: ceD };
+      var ci = chainIssues(dst.sandingSplits, dst.polishSplits, dst.carpenterSplits); [].concat(ci.polish, ci.carpenter).forEach(function (m) { warn.push(wlabel(dst) + ': ' + m); });
+    }
+    /* finish the source */
+    if (kind === 'work') {
+      var ceS = chainErr(totals(src), srcT0, wlabel(src), 'src'); if (ceS) return { title: 'Pieces do not match', err: ceS };
+      fixLinks(src); if (t.done > EPS && src.allComplete) { src.allComplete = false; warn.push(wlabel(src) + ' is no longer marked All Complete.'); }
+      refresh(src); after.work[src.id] = cl(src);
+      var cs = chainIssues(src.sandingSplits, src.polishSplits, src.carpenterSplits); [].concat(cs.polish, cs.carpenter).forEach(function (m) { warn.push(wlabel(src) + ': ' + m); });
+    } else {
+      ST.forEach(function (s) { src[s[0] + 'Splits'] = src[s[0] + 'Splits'] || []; });
+      var left = 0; ST.forEach(function (s) { left += src[s[0] + 'Splits'].length; }); src.status = left ? 'open' : 'released'; after.holds[src.id] = cl(src);
+    }
+    var kindL = f.dst === 'hold' ? 'hold' : (kind === 'hold' ? 'release' : 'transfer');
+    var fromL = kind === 'work' ? wlabel(srcOrig) : 'Hold (' + (srcOrig.fromSub || '-') + ')';
+    return { before: before, after: after, kind: kindL, label: fromL + ' → ' + dstLabel, itemCode: srcOrig.itemCode, lines: lines(moved), pcs: pcs, warn: warn, note: f.note, fromL: fromL, dstL: dstLabel };
+  }
+  async function go() {
+    if (!S) return;
+    if (S.step === 0) {
+      var p = build(); if (p.err) { msg('', false); return warnPop(p.title || 'Cannot continue', p.err); }
+      S.plan = p; S.step = 1;
+      msg('<div style="color:var(--text);font-weight:600">' + E(p.fromL) + ' → <b>' + E(p.dstL) + '</b> · ' + p.pcs + ' pcs in total (all stages)</div><div class="small" style="color:var(--text);font-weight:500;margin-top:4px">' + p.lines.map(E).join('<br>') + '</div>' +
+        (p.warn.length ? '<div class="small" style="color:var(--amber);margin-top:6px">' + p.warn.map(E).join('<br>') + '</div>' : ''), false);
+      document.getElementById('xfGo').textContent = 'Confirm with key file';
+      return;
+    }
+    var pl = S.plan; if (!pl) return reset();
+    if (!(await askKey('Confirm: ' + pl.label))) return;
+    /* nothing may have changed while the key dialog was open */
+    var again = currentOf(pl.before), same = true;
+    Object.keys(pl.before.work).forEach(function (k) { if (canon(again['w:' + k]) !== canon(pl.before.work[k])) same = false; });
+    Object.keys(pl.before.holds).forEach(function (k) { if (canon(again['h:' + k]) !== canon(pl.before.holds[k])) same = false; });
+    if (!same) { reset(); return msg('The entry changed in the meantime. Please review again.', true); }
+    applyMap(pl.after);
+    xfers().push({ id: id(), at: Date.now(), kind: pl.kind, itemCode: pl.itemCode, label: pl.label, lines: pl.lines, pcs: pl.pcs, note: pl.note, status: 'done', before: pl.before, after: pl.after });
+    save(); close(); render();
+    toast((pl.kind === 'hold' ? 'Put on Hold: ' : pl.kind === 'release' ? 'Released: ' : 'Transferred: ') + pl.label);
+  }
+
+  /* ---------- themed warning popup ---------- */
+  function warnPop(title, text) {
+    var old = document.getElementById('xfWarn'); if (old) old.remove();
+    document.body.insertAdjacentHTML('beforeend', '<div class="modal-backdrop" id="xfWarn" style="z-index:220"><section class="card record-modal" style="width:min(440px,100%)">' +
+      '<div style="background:rgba(244,63,94,.15);border:1px solid rgba(244,63,94,.4);color:var(--red);padding:12px;border-radius:12px;font-weight:800;margin-bottom:12px">' + E(title) + '</div>' +
+      '<div style="line-height:1.55;margin-bottom:14px">' + String(text || '').split('\n').map(E).join('<br>') + '</div>' +
+      '<div class="actions"><button type="button" class="btn primary" id="xfWarnOk" style="flex:1">OK</button></div></section></div>');
+    var w = document.getElementById('xfWarn');
+    document.getElementById('xfWarnOk').onclick = function () { w.remove(); };
+    w.addEventListener('mousedown', function (e) { if (e.target === w) w.remove(); });
+  }
+
+  /* ---------- edit a hold ---------- */
+  function editRow(st, i, r) {
+    return '<div class="xe-r" data-s="' + st + '" data-i="' + i + '" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
+      '<div class="field"><label>Name</label><input class="xe-n" type="text" value="' + E(r.name || '') + '"></div>' +
+      '<div style="display:flex;gap:8px"><div class="field" style="flex:1"><label>Allocated</label><input class="xe-q" type="number" min="0" step="any" inputmode="decimal" value="' + E(r.qty) + '"></div>' +
+      '<div class="field" style="flex:1"><label>Done</label><input class="xe-d" type="number" min="0" step="any" inputmode="decimal" value="' + E(r.done) + '"></div>' +
+      (st === 'carpenter' ? '<div class="field" style="flex:1"><label>Date</label><input class="xe-t" type="date" value="' + E(r.date || '') + '"></div>' : '') + '</div>' +
+      '<label class="checkrow"><input type="checkbox" class="xe-x"> Remove this row</label></div>';
+  }
+  function editHold(hid) {
+    if (!admin()) return;
+    var h = holds().find(function (x) { return x.id === hid; }); if (!h) return toast('Hold not found.');
+    var c = cl(h); ST.forEach(function (s) { c[s[0] + 'Splits'] = c[s[0] + 'Splits'] || []; });
+    var html = '<div class="modal-backdrop" id="xfEd" style="z-index:150"><section class="card record-modal" style="width:min(540px,100%)"><h3 style="margin:0 0 4px">Edit Hold</h3>' +
+      '<p class="small muted" style="margin:0 0 10px">Item <b>' + E(c.itemCode || '-') + '</b> · from <b>' + E(c.fromSub || c.fromOrderNo || '-') + '</b></p>';
+    ST.forEach(function (s) {
+      var arr = c[s[0] + 'Splits'];
+      html += '<div class="dsec" style="margin:8px 0"><h4 style="margin:0 0 6px">' + s[1] + '</h4>' + (arr.length ? arr.map(function (r, i) { return editRow(s[0], i, r); }).join('') : '<small class="muted">No entry</small>') + '</div>';
+    });
+    html += '<div class="field" style="margin-top:8px"><label>Note (optional)</label><input id="xeNote" value="' + E(c.note || '') + '"></div>' +
+      '<div class="actions"><button type="button" class="btn primary" id="xeSave" style="flex:1">Save changes</button><button type="button" class="btn" id="xeCancel" style="flex:1">Cancel</button></div></section></div>';
+    var o = document.getElementById('xfEd'); if (o) o.remove();
+    document.body.insertAdjacentHTML('beforeend', html);
+    var box = document.getElementById('xfEd');
+    function shut() { var b = document.getElementById('xfEd'); if (b) b.remove(); }
+    document.getElementById('xeCancel').onclick = shut;
+    box.addEventListener('mousedown', function (e) { if (e.target === box) shut(); });
+    document.getElementById('xeSave').onclick = async function () {
+      var keep = { sanding: [], polish: [], carpenter: [] }, bad = null;
+      box.querySelectorAll('.xe-r').forEach(function (rw) {
+        if (bad || rw.querySelector('.xe-x').checked) return;
+        var st = rw.dataset.s, r = cl(c[st + 'Splits'][Number(rw.dataset.i)]), nm = rw.querySelector('.xe-n').value.trim(), q = num(rw.querySelector('.xe-q').value), d = num(rw.querySelector('.xe-d').value);
+        var stl = ST[sIdx(st)][1];
+        if (!nm) { bad = ['Name missing', 'Enter a name for every ' + stl + ' row you keep, or tick "Remove this row".']; return; }
+        if (q < 0 || d < 0) { bad = ['Invalid quantity', 'Quantities cannot be negative (' + stl + ', ' + nm + ').']; return; }
+        if (d > q + EPS) { bad = ['Quantity exceeded', stl + ' · ' + nm + '\nDone qty (' + r3(d) + ') cannot be more than the allocated qty (' + r3(q) + ').\nIncrease Allocated or reduce Done.']; return; }
+        if (q <= EPS) { bad = ['Invalid quantity', stl + ' · ' + nm + '\nAllocated qty must be more than 0, or tick "Remove this row".']; return; }
+        r.name = nm; r.qty = r3(q); r.done = r3(d);
+        var t = rw.querySelector('.xe-t'); if (t) r.date = t.value || '';
+        keep[st].push(r);
+      });
+      if (bad) return warnPop(bad[0], bad[1]);
+      if (!keep.sanding.length && !keep.polish.length && !keep.carpenter.length) return warnPop('Nothing left', 'A hold must keep at least one row.\nTo clear a hold, release it into a sub order instead.');
+      var after = cl(h); after.sandingSplits = keep.sanding; after.polishSplits = keep.polish; after.carpenterSplits = keep.carpenter; after.note = document.getElementById('xeNote').value.trim();
+      if (canon(after) === canon(h)) { shut(); return toast('No changes to save.'); }
+      if (!(await askKey('Confirm: edit hold ' + (h.fromSub || h.itemCode || '')))) return;
+      var cur = holds().find(function (x) { return x.id === hid; });
+      if (!cur || canon(cur) !== canon(h)) { shut(); return warnPop('Hold changed', 'This hold was changed in the meantime. Please open it again.'); }
+      var bm = { work: {}, holds: {} }, am = { work: {}, holds: {} };
+      bm.holds[hid] = cl(h); am.holds[hid] = cl(after);
+      applyHold(hid, after);
+      xfers().push({ id: id(), at: Date.now(), kind: 'edit', itemCode: h.itemCode, label: 'Edit Hold (' + (h.fromSub || h.fromOrderNo || '-') + ')', lines: lines({ sanding: after.sandingSplits, polish: after.polishSplits, carpenter: after.carpenterSplits }), pcs: totalPcs({ sanding: after.sandingSplits, polish: after.polishSplits, carpenter: after.carpenterSplits }), note: after.note, status: 'done', before: bm, after: am });
+      save(); shut(); render(); toast('Hold updated.');
+    };
+  }
+
+  /* ---------- transfers & hold page ---------- */
+  function fmt(t) { try { var d = new Date(t); return d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+  function page(filterCode, forWork) {
+    if (!admin()) return;
+    var hs = holds().filter(function (h) { return h.status !== 'released' && (!filterCode || nz(h.itemCode) === nz(filterCode)); }).slice().reverse();
+    var hist = xfers().slice().reverse().filter(function (e) { return !filterCode || nz(e.itemCode) === nz(filterCode); }).slice(0, 80);
+    var h = '<div class="modal-backdrop" id="xfPage" style="z-index:140"><section class="card record-modal" style="width:min(560px,100%)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h3 style="margin:0">Transfers & Hold' + (filterCode ? ' · ' + E(filterCode) : '') + '</h3><button class="btn smallbtn" id="xfPClose">Close</button></div>' +
+      '<h4 style="margin:10px 0 6px">On Hold (' + hs.length + ')</h4>';
+    h += hs.length ? hs.map(function (x) {
+      var rows = { sanding: x.sandingSplits || [], polish: x.polishSplits || [], carpenter: x.carpenterSplits || [] };
+      return '<div class="dsec" style="margin:6px 0"><b>' + E(x.itemCode || '-') + '</b> <small class="muted">' + E(x.itemName || '') + '</small><br><small class="muted">From ' + E(x.fromSub || x.fromOrderNo || '-') + ' · ' + fmt(x.at) + (x.note ? ' · ' + E(x.note) : '') + '</small>' +
+        '<div class="small" style="margin:4px 0">' + (lines(rows).map(E).join('<br>') || '-') + '</div>' +
+        '<div class="actions"><button class="btn smallbtn primary" data-xrel="' + E(x.id) + '"' + (forWork ? ' data-dst="' + E(forWork) + '"' : '') + '>' + (forWork ? 'Release here' : 'Release') + '</button><button class="btn smallbtn" data-xed="' + E(x.id) + '">Edit</button></div></div>';
+    }).join('') : '<p class="small muted">Nothing is on Hold.</p>';
+    h += '<h4 style="margin:12px 0 6px">History</h4>';
+    h += hist.length ? hist.map(function (e) {
+      var done = e.status === 'done';
+      return '<div class="dsec" style="margin:6px 0"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + E(e.label) + '</b><span class="pill ' + (done ? '' : 'amber') + '">' + (done ? e.kind.toUpperCase() : 'UNDONE') + '</span></div>' +
+        '<small class="muted">' + E(e.itemCode || '') + ' · ' + fmt(e.at) + (e.note ? ' · ' + E(e.note) : '') + '</small>' +
+        '<div class="small" style="margin:4px 0">' + (e.lines || []).map(E).join('<br>') + '</div>' +
+        '<div class="actions"><button class="btn smallbtn ' + (done ? 'danger' : 'blue') + '" data-xud="' + E(e.id) + '" data-dir="' + (done ? 'undo' : 'redo') + '">' + (done ? 'Undo' : 'Redo') + '</button></div></div>';
+    }).join('') : '<p class="small muted">No transfers yet.</p>';
+    h += '</section></div>';
+    var o = document.getElementById('xfPage'); if (o) o.remove();
+    document.body.insertAdjacentHTML('beforeend', h);
+    var pg = document.getElementById('xfPage');
+    document.getElementById('xfPClose').onclick = function () { pg.remove(); };
+    pg.addEventListener('mousedown', function (e) { if (e.target === pg) pg.remove(); });
+    pg.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('button'); if (!b) return;
+      if (b.dataset.xrel) { pg.remove(); open('release', 'hold', b.dataset.xrel, { dst: b.dataset.dst || '' }); }
+      if (b.dataset.xed) { pg.remove(); editHold(b.dataset.xed); }
+      if (b.dataset.xud) undoRedo(b.dataset.xud, b.dataset.dir, filterCode, forWork);
+    });
+  }
+  /* a transfer cannot be undone/redone while a LATER transfer still uses the same entries (pieces would be duplicated) */
+  function touchSet(e) {
+    var o = {};
+    [e.before, e.after].forEach(function (m) { Object.keys((m && m.work) || {}).forEach(function (k) { o['w:' + k] = 1; }); Object.keys((m && m.holds) || {}).forEach(function (k) { o['h:' + k] = 1; }); });
+    return o;
+  }
+  function laterBlockers(e) {
+    var mine = touchSet(e), tm = function (x) { return x.changedAt || x.at; }, te = tm(e);
+    return xfers().filter(function (f) {
+      if (f.id === e.id || f.status !== 'done' || tm(f) <= te) return false;
+      return Object.keys(touchSet(f)).some(function (k) { return mine[k]; });
+    });
+  }
+  async function undoRedo(idv, dir, filterCode, forWork) {
+    if (!admin()) return;
+    var e = xfers().find(function (x) { return x.id === idv; }); if (!e) return;
+    if (dir === 'undo' && e.status !== 'done') return toast('Already undone.');
+    if (dir === 'redo' && e.status !== 'undone') return toast('Already redone.');
+    var blockers = laterBlockers(e);
+    if (blockers.length) return alert('Cannot ' + dir + ' this transfer yet.\n\nA later transfer uses the same entries: ' + blockers.map(function (b) { return b.label; }).join(', ') + '.\n\nUndo that one first, then try again.');
+    var target = dir === 'undo' ? e.before : e.after, expect = dir === 'undo' ? e.after : e.before;
+    var bad = conflicts(expect);
+    if (bad.length && !confirm('These entries were changed after the transfer: ' + bad.join(', ') + '.\n\n' + (dir === 'undo' ? 'Undo' : 'Redo') + ' will put them back exactly as they were ' + (dir === 'undo' ? 'before' : 'after') + ' the transfer and any later edits on them will be lost.\n\nContinue?')) return;
+    if (!(await askKey((dir === 'undo' ? 'Undo: ' : 'Redo: ') + e.label))) return;
+    applyMap(target); e.status = dir === 'undo' ? 'undone' : 'done'; e.changedAt = Date.now();
+    save(); render(); toast((dir === 'undo' ? 'Undone: ' : 'Redone: ') + e.label);
+    page(filterCode, forWork);
+  }
+
+  /* ---------- buttons on screens ---------- */
+  var cssDone = false;
+  function addCss() {
+    if (cssDone) return; cssDone = true;
+    var s = document.createElement('style');
+    s.textContent = '.xf-r{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}.xf-r:last-child{border-bottom:0}.xf-l{display:flex;gap:8px;align-items:center;flex:1;min-width:0;cursor:pointer}.xf-l input{width:20px;height:20px;flex:none}.xf-q{width:84px;flex:none;text-align:center}.xf-d{display:flex;gap:8px;align-items:center;font-weight:700;margin-top:6px}.xf-d input{width:18px;height:18px}body.emp [onclick*="xfOpen"],body.emp [onclick*="xfPage"]{display:none!important}';
+    document.head.appendChild(s);
+  }
+  function inject() {
+    if (isEmployeeMode || isViewMode) return;
+    addCss();
+    if (typeof tab !== 'undefined' && tab === 'work' && viewWorkId && !document.getElementById('xfBar')) {
+      var del = document.querySelector('button[onclick^="delFromDetail("]'), w = db.work.find(function (x) { return x.id === viewWorkId; });
+      if (del && w) {
+        var sec = del.closest('.dsec') || del.parentNode, n = holds().filter(function (hh) { return hh.status !== 'released' && nz(hh.itemCode) === nz(w.itemCode); }).length;
+        var d = document.createElement('div'); d.className = 'dsec'; d.id = 'xfBar';
+        d.innerHTML = '<h4>Transfer & Hold</h4><div class="actions"><button class="btn smallbtn blue" onclick="xfOpen(\'transfer\',\'work\',\'' + w.id + '\')">Transfer</button><button class="btn smallbtn" onclick="xfOpen(\'hold\',\'work\',\'' + w.id + '\')">Hold</button>' +
+          '<button class="btn smallbtn" onclick="xfPage(\'' + E(String(w.itemCode || '').replace(/'/g, '')) + '\',\'' + w.id + '\')">Hold list (' + n + ') & History</button></div>' +
+          '<p class="small muted" style="margin:6px 0 0">Move entered pieces to another sub order of the same item code, or park them on Hold.</p>';
+        sec.parentNode.insertBefore(d, sec);
+      }
+    }
+    if (!document.getElementById('xfMenu')) {
+      var pb = document.querySelector('button[onclick*="moreSub=\'peopleCodes\'"]');
+      if (pb) { var b = document.createElement('button'); b.className = 'btn'; b.id = 'xfMenu'; b.style.cssText = 'width:100%;margin-bottom:14px'; b.textContent = 'Transfers & Hold'; b.setAttribute('onclick', 'xfPage()'); pb.parentNode.insertBefore(b, pb); }
+    }
+  }
+  /* ---------- Home screen: list of everything on Hold ---------- */
+  function openHolds() { return holds().filter(function (h) { return h.status !== 'released'; }); }
+  window.xfHoldBtn = function () {
+    if (isEmployeeMode || isViewMode) return '';
+    var n = openHolds().length; if (!n) return '';
+    return '<button class="btn amber" style="flex:1" onclick="homeOpen=homeOpen===\'hold\'?\'\':\'hold\';render()">On Hold (' + n + ') ' + (homeOpen === 'hold' ? '▲' : '▼') + '</button>';
+  };
+  window.xfHoldPanel = function () {
+    if (isEmployeeMode || isViewMode || homeOpen !== 'hold') return '';
+    var hs = openHolds().slice().reverse(); if (!hs.length) return '';
+    var body = hs.slice(0, 30).map(function (x) {
+      var rows = { sanding: x.sandingSplits || [], polish: x.polishSplits || [], carpenter: x.carpenterSplits || [] };
+      return '<div class="item"><div style="min-width:0"><strong>' + E(x.itemCode || '-') + '</strong>' + (x.itemName ? ' <small>' + E(x.itemName) + '</small>' : '') +
+        '<small>From ' + E(x.fromSub || x.fromOrderNo || '-') + ' · ' + fmt(x.at) + (x.note ? ' · ' + E(x.note) : '') + '</small>' +
+        '<small>' + (lines(rows).map(E).join('<br>') || '-') + '</small></div>' +
+        '<div style="display:flex;gap:6px;flex:none"><button class="btn smallbtn amber" onclick="xfOpen(\'release\',\'hold\',\'' + E(x.id) + '\')">Release</button><button class="btn smallbtn" onclick="xfEditHold(\'' + E(x.id) + '\')">Edit</button></div></div>';
+    }).join('') + (hs.length > 30 ? '<div class="small muted">Showing 30 of ' + hs.length + '. Open More → Transfers & Hold for all.</div>' : '');
+    return card('On Hold', body, 'border-left: 4px solid var(--amber);');
+  };
+  window.xfOpen = open; window.xfPage = page; window.xfEditHold = editHold;
+  var _r = window.render;
+  if (typeof _r === 'function') window.render = function () { var r = _r.apply(this, arguments); try { inject(); } catch (e) { console.error(e); } return r; };
+  document.addEventListener('DOMContentLoaded', function () { try { inject(); } catch (e) { } });
+  setTimeout(function () { try { inject(); } catch (e) { } }, 1500);
 })();
 </script>
 </body>
