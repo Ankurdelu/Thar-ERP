@@ -1128,7 +1128,7 @@ async function uApprove(uid) {
 }
 async function uReject(uid) {
   if (isEmployeeMode) return; const u = U.list.find(x => x.id === uid); if (!u) return;
-  if (!confirm('Reject ' + u.name + '?')) return;
+  if (!(await axConfirm('Reject ' + u.name + '?'))) return;
   try { await uRef(uid).update({ status: 'rejected' }); toast(u.name + ' rejected'); } catch (e) { toast('Failed: ' + cloudErr(e)); }
 }
 async function createCloudUser(name, post, pin, status) {
@@ -1537,7 +1537,7 @@ async function uDelete(uid) {
 }
 async function uClearOld() {
   if (isEmployeeMode) return;
-  if (!confirm('Delete all activity log entries older than 30 days? Users are not affected.')) return;
+  if (!(await axConfirm('Delete all activity log entries older than 30 days? Users are not affected.'))) return;
   if (!(await needPin('Confirm: clear old logs', 'Clear'))) return;
   const FP = firebase.firestore.FieldPath.documentId(), cut = A_PRE + (Date.now() - 30 * 864e5); let n = 0;
   try {
@@ -1806,7 +1806,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.177';
+const APP_VER = 'V1.0.179';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -2115,7 +2115,7 @@ async function loadFromDataFolder() {
   try {
     const d = await loadLive(prog); prog.close();
     if (!d) return alert('Data/live-data.json not found or unreadable.');
-    if (!confirm('Replace app live data with Thar Flow/Data? (' + d.work.length + ' work, ' + d.orders.length + ' orders)')) return;
+    if (!(await axConfirm('Replace app live data with Thar Flow/Data? (' + d.work.length + ' work, ' + d.orders.length + ' orders)'))) return;
     db = d; fullRewrite = true; metaDirty = true; await flushNow(); location.reload();
   } catch (e) { prog.close(); alert('Could not load: ' + e.message); }
 }
@@ -2190,13 +2190,13 @@ function askRange(src) {
   });
 }
 async function openView(src, kind) {
-  if (view && view.unsaved && !confirm('Current backup has unsaved changes. Discard them?')) return;
+  if (view && view.unsaved && !(await axConfirm('Current backup has unsaved changes. Discard them?'))) return;
   let flt = null;
   if (src.size > 40e6) { const r = await askRange(src); if (r === false) return; if (r) flt = d => { const n = taeNum(d.orderNo); return n >= r.from && n <= r.to; }; }
   const prog = progressUI('Opening ' + src.name);
   try {
     const rd = await readBackup(await src.open(), { keepVault: true, size: src.size, filter: flt, onProg: (b, l) => prog.set(fmtB(b) + ' / ' + fmtB(src.size) + ' · ' + l.toLocaleString() + ' records', src.size ? b / src.size * 100 : 0) });
-    if ((rd.ver.state === 'bad' || rd.ver.state === 'nofooter') && !confirm('' + rd.ver.msg + '\nOpen anyway?')) { prog.close(); return; }
+    if ((rd.ver.state === 'bad' || rd.ver.state === 'nofooter') && !(await axConfirm('' + rd.ver.msg + '\nOpen anyway?'))) { prog.close(); return; }
     const vd = normalizeDB(Object.assign({}, rd.meta || {}, { work: rd.out.work, orders: rd.out.orders, repairs: rd.out.repairs }));
     if (!(kind === 'order' ? vd.orders.length : vd.work.length)) { prog.close(); return alert(flt ? 'No records in that TAE range.' : kind === 'order' ? 'This file has no Order data. Choose "Work View" for work backups.' : 'This file has no Work data. Choose "Order View" for order backups.'); }
     const dp = src.dirPath || dirFor(src.name); let auto = false;
@@ -2322,7 +2322,7 @@ function mergeRD(rd) {
 }
 async function driveMerge(i) {
   const f = window.__dl[i], prog = progressUI('Merging ' + f.name);
-  try { const rd = await readBackup(await driveStream(f.id), { size: Number(f.size || 0), onProg: (b, l) => prog.set(fmtB(b) + ' · ' + l.toLocaleString() + ' records', null) }); prog.close(); if ((rd.ver.state === 'bad' || rd.ver.state === 'nofooter') && !confirm('' + rd.ver.msg + '\nMerge anyway?')) return; const n = mergeRD(rd); render(); toast('Merged ' + n + ' new records!'); }
+  try { const rd = await readBackup(await driveStream(f.id), { size: Number(f.size || 0), onProg: (b, l) => prog.set(fmtB(b) + ' · ' + l.toLocaleString() + ' records', null) }); prog.close(); if ((rd.ver.state === 'bad' || rd.ver.state === 'nofooter') && !(await axConfirm('' + rd.ver.msg + '\nMerge anyway?'))) return; const n = mergeRD(rd); render(); toast('Merged ' + n + ' new records!'); }
   catch (e) { prog.close(); alert(e.message); }
 }
 const DRIVE_BK_NAME = 'Thar-Full-Backup.json';
@@ -2389,7 +2389,7 @@ async function pickFromFolder(k) {
 }
 function openFolderFile(i, k, dn) { const e = window.__ff[i]; document.getElementById('srcModal')?.remove(); openView({ name: e.n, size: e.size, dirPath: dn, open: async () => (await e.h.getFile()).stream() }, k); }
 async function resetAllAsk() {
-  if (!confirm('Delete ALL local app data? (Files in the Thar Flow folder are NOT touched.)')) return;
+  if (!(await axConfirm('Delete ALL local app data? (Files in the Thar Flow folder are NOT touched.)'))) return;
   const p = await pinPrompt('Confirm: reset all data', 'Reset'); if (p === null) return; if (!adminOk(p)) return toast('Not allowed');
   try { if (rootDir && folderPerm) await mirrorNow(true); } catch (_) {}
   resetAll();
@@ -5477,7 +5477,7 @@ function recycleBinPage() {
   return card('Recycle Bin', `<button class="btn smallbtn" style="margin-bottom:10px" onclick="moreSub='settings';render()">← Back</button><p class="small muted" style="margin-top:-4px">Nothing here is ever deleted automatically. Items stay until you restore them or empty the bin yourself (PIN needed).</p>${list.length ? list.map(x => `<div class="item"><div><strong>${esc(typeof x.record === 'string' ? x.record : (x.record?.name || x.record?.itemCode || x.record?.orderNo || x.sourceKey))}</strong><small>Sec: ${esc(x.sourceKey)} · deleted ${esc(new Date(Number(x.deletedAt || 0)).toLocaleDateString('en-GB'))}${x.fromBackup ? ' · from ' + esc(x.fromBackup) : ''}</small></div><div class="actions"><button class="btn smallbtn primary" onclick="restoreTrash('${x.id}')">Restore</button></div></div>`).join('') + (db.trash.length > 300 ? `<div class="small muted">Showing latest 300 of ${db.trash.length}.</div>` : '') + `<button class="btn danger" style="width:100%;margin-top:12px" onclick="emptyTrash()">Empty Bin (PIN)</button>` : '<div class="empty">Empty.</div>'}`);
 }
 function restoreTrash(idv) { let x = db.trash.find(a => a.id === idv); if (!x) return; if (x.isBuyer) { if (!db.buyers.includes(x.record)) db.buyers.push(x.record); } else { if (!db[x.sourceKey]) db[x.sourceKey] = []; if (!db[x.sourceKey].some(a => a.id === x.record.id)) { db[x.sourceKey].push(x.record); touch(x.sourceKey, x.record); if (db.deleted) delete db.deleted[x.record.id]; } (x.linkedRepairs || []).forEach(r => { if (r && r.id && !db.repairs.some(a => a.id === r.id)) { db.repairs.push(r); touch('repairs', r); } }); } db.trash = db.trash.filter(a => a.id !== idv); save(); render(); toast('Restored!'); }
-async function emptyTrash() { if (!confirm('Permanently remove everything in the Recycle Bin?')) return; const p = await pinPrompt('Empty Recycle Bin', 'Empty'); if (p === null) return; if (!adminOk(p)) return toast('Not allowed'); db.trash = []; save(); render(); toast('Emptied'); }
+async function emptyTrash() { if (!(await axConfirm('Permanently remove everything in the Recycle Bin?'))) return; const p = await pinPrompt('Empty Recycle Bin', 'Empty'); if (p === null) return; if (!adminOk(p)) return toast('Not allowed'); db.trash = []; save(); render(); toast('Emptied'); }
 
 function seriesList(arr) {
   const map = {};
@@ -5633,8 +5633,8 @@ async function clearSeriesFromLive(name, kind) {
     let ok = false;
     try { const f = await (await fsGet((isO ? 'Order Backup' : 'Work Backup') + '/' + file, false)).getFile(), rd = await readBackup(f.stream(), { size: f.size }); if (rd.ver.state === 'ok' || rd.ver.state === 'legacy') { const have = new Set((isO ? rd.out.orders : rd.out.work).map(x => x.id)); ok = [...ids].every(i => have.has(i)); } } catch (_) {}
     if (!ok) return alert(`${file} in the Thar Flow folder is missing, damaged or incomplete. Take the Backup first. Nothing was removed.`);
-  } else if (!confirm(`Thar Flow folder is not connected, so ${file} cannot be verified. Remove anyway only if you downloaded it and checked it.`)) return;
-  if (!confirm(`Remove ${pre}${name} from the Live App? The verified backup file stays safe.`)) return;
+  } else if (!(await axConfirm(`Thar Flow folder is not connected, so ${file} cannot be verified. Remove anyway only if you downloaded it and checked it.`))) return;
+  if (!(await axConfirm(`Remove ${pre}${name} from the Live App? The verified backup file stays safe.`))) return;
   const p = await pinPrompt('Remove ' + pre + name + ' from live app?', 'Remove'); if (p === null) return; if (!adminOk(p)) return toast('Not allowed');
   let removed = 0;
   if (isO) db.orders = db.orders.filter(o => { if (inSeries(o.orderNo)) { untouch('orders', o.id); removed++; return false; } return true; });
@@ -6305,10 +6305,11 @@ async function del(k, i) {
     return delNow(k, i, true);
   }
   if (['contractors', 'suppliers'].includes(k)) { if (!(await window.mkAsk('Confirm: delete this name'))) return; return delNow(k, i, true); }
-  delNow(k, i, false);
+  if (!(await axConfirm('Move to Recycle Bin?'))) return;
+  delNow(k, i, true);
 }
 function delNow(k, i, skip) {  let x = (db[k] || []).find(o => o.id === i); if (!x || (!skip && !confirm('Move to Recycle Bin?'))) return; const tr = { id: id(), sourceKey: k, record: x, deletedAt: Date.now() }; if (k === 'work') { const lr = (db.repairs || []).filter(r => r.workId === i); if (lr.length) { tr.linkedRepairs = lr; db.repairs = db.repairs.filter(r => r.workId !== i); lr.forEach(r => { untouch('repairs', r.id); cloudDeleteDoc('repairs', r.id); }); } } db.trash.push(tr); db[k] = db[k].filter(o => o.id !== i); untouch(k, i); cloudDeleteDoc(k, i); if (db.deleted && dirty[k]) db.deleted[i] = Date.now(); if (tab === 'orderView') tab = 'orderList'; if (tab === 'work' && viewWorkId === i) { viewWorkId = null; tab = (prevTab && prevTab !== 'work') ? prevTab : 'home'; } save(); render(); toast('Deleted'); }
-function removeBuyer(b) {  if (confirm('Delete buyer?')) { db.trash.push({ id: id(), sourceKey: 'buyers', record: b, deletedAt: Date.now(), isBuyer: true }); db.buyers = db.buyers.filter(x => x !== b); save(); render(); } }
+async function removeBuyer(b) {  if ((await axConfirm('Delete buyer?'))) { db.trash.push({ id: id(), sourceKey: 'buyers', record: b, deletedAt: Date.now(), isBuyer: true }); db.buyers = db.buyers.filter(x => x !== b); save(); render(); } }
 function filterList(idv, q) { document.getElementById(idv)?.querySelectorAll('.searchable').forEach(x => x.style.display = x.textContent.toLowerCase().includes(q.toLowerCase()) ? '' : 'none'); }
 
 async function restoreMergeFile(e) {
@@ -6317,8 +6318,8 @@ async function restoreMergeFile(e) {
   try {
     const rd = await readBackup(f.stream(), { size: f.size, onProg: (b, l) => prog.set(fmtB(b) + ' / ' + fmtB(f.size) + ' · ' + l.toLocaleString() + ' records', f.size ? b / f.size * 100 : 0) });
     prog.close();
-    if ((rd.ver.state === 'bad' || rd.ver.state === 'nofooter') && !confirm('' + rd.ver.msg + '\nRestore anyway?')) return;
-    if (!confirm('Restore from this file?\n• Entries in the file replace the same entries in the app (backup version).\n• Entries missing in the app are added.\n• Nothing in the app is deleted.')) return;
+    if ((rd.ver.state === 'bad' || rd.ver.state === 'nofooter') && !(await axConfirm('' + rd.ver.msg + '\nRestore anyway?'))) return;
+    if (!(await axConfirm('Restore from this file?\n• Entries in the file replace the same entries in the app (backup version).\n• Entries missing in the app are added.\n• Nothing in the app is deleted.'))) return;
     await preRestoreSnapshot();
     const n = mergeRD(rd), r = mergeRD.last || { added: 0, updated: 0 };
     try { await flushNow(); } catch (_) {}
@@ -6336,7 +6337,7 @@ document.getElementById('viewOldFile').onchange = e => {
 async function exitViewMode() {
   if (view && view.unsaved) {
     if (view.auto) await viewPersist(true);
-    else if (confirm('This backup has unsaved changes. Save the file now? (Cancel = discard changes)')) await viewPersist(true);
+    else if ((await axConfirm('This backup has unsaved changes. Save the file now? (Cancel = discard changes)'))) await viewPersist(true);
   }
   isViewMode = false; viewData = null; viewFileName = ''; view = null; window.__og = null; dataVer++;
   go('home'); toast('Returned to Live Data');
@@ -7218,7 +7219,7 @@ async function inboxConfirm(docId) {
 async function inboxReject(docId) {
   if (isEmployeeMode) return;
   const it = INB.inbox.find(i => i.docId === docId); if (!it) return;
-  if (!confirm('Reject this entry from ' + (it.by || 'user') + '? It will not be added.')) return;
+  if (!(await axConfirm('Reject this entry from ' + (it.by || 'user') + '? It will not be added.'))) return;
   try { await window.cloudDb.collection(UCOL).doc(docId).update({ status: 'rejected' }); } catch (e) { return toast('Failed: ' + cloudErr(e)); }
   it.status = 'rejected'; document.getElementById('inbModal')?.remove(); INB.sig = ''; render(); toast('Entry rejected');
 }
@@ -7243,14 +7244,14 @@ async function xCreate() {
 async function xPass(xid) {
   if (isEmployeeMode) return;
   const x = (U.xl || []).find(a => a.id === xid); if (!x) return;
-  const v = prompt('New password for ' + x.name + ' (min 4 characters)'); if (v === null) return;
+  const v = (await axPrompt('New password for ' + x.name + ' (min 4 characters)')); if (v === null) return;
   if (v.trim().length < 4) return toast('Password must be at least 4 characters');
   try { await xRef(xid).update({ pass: v.trim() }); toast('Password changed '); } catch (e) { toast('Failed: ' + cloudErr(e)); }
 }
 async function xDel(xid) {
   if (isEmployeeMode) return;
   const x = (U.xl || []).find(a => a.id === xid); if (!x) return;
-  if (!confirm('Delete entry account "' + x.name + '"?')) return;
+  if (!(await axConfirm('Delete entry account "' + x.name + '"?'))) return;
   if (!(await needPin('Confirm: delete ' + x.name, 'Delete'))) return;
   try { await xRef(xid).delete(); toast('Account deleted'); } catch (e) { toast('Failed: ' + cloudErr(e)); }
 }
@@ -8575,7 +8576,7 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
   window.inboxReject = async function (docId) {
     if (!SA) return _ir.apply(this, arguments);
     var it = INB.inbox.find(function (i) { return i.docId === docId; }); if (!it) return;
-    if (!confirm('Reject this entry from ' + (it.by || 'user') + '? It will not be added.')) return;
+    if (!(await axConfirm('Reject this entry from ' + (it.by || 'user') + '? It will not be added.'))) return;
     try { await cdb().collection(UCOL).doc(docId).update({ status: 'rejected' }); } catch (e) { return toast('Failed: ' + cloudErr(e)); }
     INB.inbox = INB.inbox.filter(function (i) { return i.docId !== docId; });
     var m = $('inbModal'); if (m) m.remove(); render(); toast('Entry rejected');
@@ -8658,7 +8659,7 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
   }
   window.saUserSet = async function (docId, st) {
     if (!SA) return; var u = SUL.find(function (x) { return x.docId === docId; }); if (!u) return;
-    if (st === 'rejected' && !confirm('Reject ' + u.name + '?')) return;
+    if (st === 'rejected' && !(await axConfirm('Reject ' + u.name + '?'))) return;
     try {
       await cdb().collection(UCOL).doc(docId).update(st === 'approved' ? { status: 'approved', approvedAt: Date.now() } : { status: 'rejected' });
       toast(st === 'approved' ? '' + u.name + ' approved' : u.name + ' rejected');
@@ -8773,13 +8774,13 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
   };
   window.subPass = async function (sid) {
     if (isEmployeeMode) return; var x = SAL.find(function (a) { return a.id === sid; }); if (!x) return;
-    var v = prompt('New password for ' + x.name + ' (min 4 characters)'); if (v === null) return;
+    var v = (await axPrompt('New password for ' + x.name + ' (min 4 characters)')); if (v === null) return;
     if (v.trim().length < 4) return toast('Password must be at least 4 characters');
     try { await cdb().collection(UCOL).doc('sa_' + sid).update({ pass: v.trim() }); toast('Password changed '); } catch (e) { toast('Failed: ' + cloudErr(e)); }
   };
   window.subDel = async function (sid) {
     if (isEmployeeMode) return; var x = SAL.find(function (a) { return a.id === sid; }); if (!x) return;
-    if (!confirm('Delete Admin account "' + x.name + '"?')) return;
+    if (!(await axConfirm('Delete Admin account "' + x.name + '"?'))) return;
     if (!(await needPin('Confirm: delete ' + x.name, 'Delete'))) return;
     try { await cdb().collection(UCOL).doc('sa_' + sid).delete(); toast('Account deleted'); } catch (e) { toast('Failed: ' + cloudErr(e)); }
   };
@@ -8949,8 +8950,8 @@ body.sub .stage-chips [onclick^="PR.type='woodSupplier'"],body.sub .stage-chips 
     flush(); draftClose();
     document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="draftModal" onclick="if(event.target===this)draftClose()"><section class="card record-modal"><div class="section-title"><h3>Draft Entries</h3><button class="btn smallbtn" onclick="draftClose()">✕ Close</button></div><p class="small muted" style="margin-top:-6px">Unsaved entries are kept here. Tap one to continue from where you stopped.</p>${aiDrN() ? `<div class="draft-row" onclick="draftClose();try{THAR_AI_TX.openDrafts()}catch(e){}"><div style="min-width:0;flex:1"><div style="font-weight:800">AI drafts (${aiDrN()})</div><div class="small" style="color:#ffffff;font-weight:700;margin-top:2px">Saved from the AI chat · tap to open</div></div></div>` : ''}<div id="draftList">${listHtml()}</div></section></div>`);
   };
-  window.draftDel = function (id) {
-    if (!confirm('Delete this draft?')) return;
+  window.draftDel = async function (id) {
+    if (!(await axConfirm('Delete this draft?'))) return;
     wr(rd().filter(d => d.id !== id)); if (curDraftId === id) curDraftId = null;
     const l = document.getElementById('draftList'); if (l) l.innerHTML = listHtml();
   };
@@ -10015,9 +10016,9 @@ function cfg() {
     P.active = x.id; saveProfs(P); ov.remove(); setDot('chk'); checkLlm();
     say('Done! ' + x.label + ' (' + modelLabel(x.model).split(' \u2014 ')[0] + ', thinking: ' + x.think + ') is on. Ask me anything \u2014 factory data, entries, or just chat. I will always ask you to confirm before changing any data.'); pump();
   };
-  $('tsOff').onclick = () => {
+  $('tsOff').onclick = async () => {
     const x = P.list.find(z => z.id === cur); if (!x) return show('Nothing to remove here', 'bad');
-    if (!confirm('Remove ' + x.label + ' only? Your other saved AIs stay.')) return;
+    if (!(await axConfirm('Remove ' + x.label + ' only? Your other saved AIs stay.'))) return;
     P = profs(); P.list = P.list.filter(z => z.id !== x.id); const was = P.active === x.id; if (was) P.active = ''; saveProfs(P); ov.remove(); if (was) setDot('off');
     say(x.label + ' removed.' + (was ? (P.list.length ? ' AI is off until you pick another saved AI in settings.' : ' AI is off. Using the offline engine.') : ' Your other saved AIs are untouched.')); pump();
   };
@@ -11043,7 +11044,7 @@ function drSaveAll(){
   if(n){drPersist();drAfterSave()}
   toast(n?n+' entr'+(n>1?'ies':'y')+' saved from Drafts':'Nothing is ready to save');
   drBadge();drRender()}
-function drClick(e){
+async function drClick(e){
   const t=e.target,m=$('aiDr');if(t===m)return drClose();
   const row=t.closest('[data-dr]');
   if(row&&DRV.mode==='list'){DRV={mode:'edit',id:row.dataset.dr,err:''};drRender();return}
@@ -11053,8 +11054,8 @@ function drClick(e){
   if(a==='prev'||a==='next'){drCollect();const L=drList(),i=L.findIndex(x=>x.id===DRV.id),j=a==='next'?i+1:i-1;if(L[j]){DRV.id=L[j].id;DRV.err=''}return drRender()}
   if(a==='save')return drSaveOne();
   if(a==='all')return drSaveAll();
-  if(a==='del'){if(!confirm('Delete this draft?'))return;const L=drList(),i=L.findIndex(x=>x.id===DRV.id);if(i>=0){L.splice(i,1);drPersist()}const nx=L[Math.min(i,L.length-1)];if(nx)DRV.id=nx.id;else DRV.mode='list';DRV.err='';drBadge();return drRender()}
-  if(a==='clear'){const n=drCount();if(!n||!confirm('Delete ALL '+n+' drafts? This cannot be undone.'))return;drList().length=0;drPersist();DRV.mode='list';drBadge();return drRender()}}
+  if(a==='del'){if(!(await axConfirm('Delete this draft?')))return;const L=drList(),i=L.findIndex(x=>x.id===DRV.id);if(i>=0){L.splice(i,1);drPersist()}const nx=L[Math.min(i,L.length-1)];if(nx)DRV.id=nx.id;else DRV.mode='list';DRV.err='';drBadge();return drRender()}
+  if(a==='clear'){const n=drCount();if(!n||!(await axConfirm('Delete ALL '+n+' drafts? This cannot be undone.')))return;drList().length=0;drPersist();DRV.mode='list';drBadge();return drRender()}}
 function drBadge(){const n=$('aiDrN');if(n){const c=drCount();n.textContent=c?String(c):''}try{window.draftBadge&&window.draftBadge()}catch(e){}}
 function mountDrBtn(){
   const first=document.querySelector('#taeBox .taeH > button');if(!first||$('aiDrBtn'))return;
@@ -11400,6 +11401,8 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.179: All Delete / Remove / Restore confirmations and the rename / password boxes now use the app's own themed dialog (OK / Cancel) instead of the system box.
+  V1.0.178: All dropdown lists now open in the app's own themed picker (bottom sheet on phones, popover on tablet / desktop, with search on long lists) instead of the system popup. System alert boxes are replaced by a themed notice.
   V1.0.177: Carpenter balance now counts Polish only (no Sanding source in the list). New options in the carpenter row: Direct from Sanding and Direct from Production. They are used only when selected and show in the carpenter report.
   V1.0.161: Orders: each Sub Order has its own Received Date and a Received Qty per material (partial receive, e.g. 300 of 400, shows 100 pending). The old order-level Received Date still marks every pending sub order as received.
   V1.0.160: Re-order option also appears for every extra item (Sub Order) added inside an order: type the Sub Order and a "Fill details from earlier order" button shows up.
@@ -12656,9 +12659,9 @@ function kSave() {
   kMsg(fresh ? label + ' saved and in use' : 'Changes saved');
 }
 function kUse() { const P = aiProfs(), x = P.list.find(z => z.id === kEd); if (!x) return; aiActivate(P, x.id); kUseBtn(); aiDraw(); kMsg('Now using ' + x.label); }
-function kDel() {
+async function kDel() {
   const P = aiProfs(), x = P.list.find(z => z.id === kEd); if (!x) return;
-  if (!confirm('Remove ' + x.label + '? Your other saved keys stay.')) return;
+  if (!(await axConfirm('Remove ' + x.label + '? Your other saved keys stay.'))) return;
   P.list = P.list.filter(z => z.id !== x.id);
   if (P.active === x.id) { const nx = P.list.find(z => z.provider === x.provider); P.active = nx ? nx.id : ''; }
   aiSave(P); kClose(); aiMsg(x.label + ' removed');
@@ -12681,9 +12684,9 @@ function copyMsg(i, b) {
   const fb = () => { const a = document.createElement('textarea'); a.value = x; a.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); ok(); } catch (e) { } a.remove(); };
   try { navigator.clipboard.writeText(x).then(ok, fb); } catch (e) { fb(); }
 }
-function regen() {
+async function regen() {
   if (busy || !S) return; let u = -1; for (let j = S.messages.length - 1; j >= 0; j--) if (S.messages[j].role === 'user') { u = j; break; } if (u < 0) return;
-  if (S.messages.slice(u).some(x => x.role === 'card' && x.state === 'done') && !confirm('Database changes already confirmed are NOT rolled back. Regenerate anyway?')) return;
+  if (S.messages.slice(u).some(x => x.role === 'card' && x.state === 'done') && !(await axConfirm('Database changes already confirmed are NOT rolled back. Regenerate anyway?'))) return;
   S.messages.length = u + 1; PEND = {}; save(); draw(); go();
 }
 function memDraw(show) {
@@ -12696,9 +12699,9 @@ function editMsg(i) {
   if (busy) return; const m = S.messages[i], row = $('[data-e="' + i + '"]', root).closest('.apM'); row.style.alignItems = 'stretch';
   row.innerHTML = '<textarea style="width:100%;min-height:70px;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:16px">' + esc(m.text) + '</textarea><div class="apAct" style="gap:8px;margin-top:6px"><button class="apEd" data-k="1">Save & regenerate</button><button class="apEd" data-k="0">Cancel</button></div>';
   const ta = row.querySelector('textarea'); ta.focus(); row.querySelector('[data-k="0"]').onclick = draw;
-  row.querySelector('[data-k="1"]').onclick = () => {
+  row.querySelector('[data-k="1"]').onclick = async () => {
     const t = ta.value.trim(); if (!t) return; if (t === m.text) return draw();
-    if (S.messages.slice(i).some(x => x.role === 'card' && x.state === 'done') && !confirm('Database changes confirmed after this message are NOT rolled back (only the chat is regenerated). Continue?')) return;
+    if (S.messages.slice(i).some(x => x.role === 'card' && x.state === 'done') && !(await axConfirm('Database changes confirmed after this message are NOT rolled back (only the chat is regenerated). Continue?'))) return;
     applyEdit(i, t); save(); draw(); go();
   };
 }
@@ -12742,18 +12745,18 @@ function build() {
   $('#apMemB', root).onclick = e => { e.preventDefault(); memDraw(true); $('.apSb', root).classList.remove('open'); };
   $('#apMemX', root).onclick = () => memDraw(false);
   $('#apMemA', root).onclick = () => { const i = $('#apMemI', root); remember({ note: i.value }); i.value = ''; };
-  $('#apMemC', root).onclick = () => { if (MEM.notes.length && confirm('Clear all assistant memory?')) { MEM.notes = []; memSave(); memDraw(); } };
+  $('#apMemC', root).onclick = async () => { if (MEM.notes.length && (await axConfirm('Clear all assistant memory?'))) { MEM.notes = []; memSave(); memDraw(); } };
   $('#apMemL', root).onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.mi != null) { forgetMem({ index: +b.dataset.mi + 1 }); } };
   $('#apGo', root).onclick = () => { const t = $('#apIn'), v = t.value.trim(), ready = pendingAttachment.some(a => !a.busy && !a.err && a.imgs.length); if (!v && !ready) { if (busy || SCANS.size) { stopAll(); clsBusy = false; draw(); } else if (attBusy()) note('The attachment is still being read. You can keep typing.'); return; } t.value = ''; fit(); apCaps(true); sendBtn(); send(v); };
   $('#apIn', root).addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !(window.__taeCap && window.__taeCap.capState(e.target.value).active && window.__taeCap.lastBlk(e.target.value).split('\n').length < 9) && !(matchMedia && matchMedia('(pointer:coarse)').matches)) { e.preventDefault(); $('#apGo', root).click(); } });
   $('#apIn', root).addEventListener('input', e => { try { window.__taeCap && window.__taeCap.liveSize(e.target); } catch (x) { } fit(); apCaps(); sendBtn(); });
   attWire();
-  $('.apList', root).onclick = e => {
+  $('.apList', root).onclick = async e => {
     const it = e.target.closest('.apI'); if (!it) return; const s = SS.find(x => x.id === it.dataset.id), a = e.target.closest('button'); if (!s) return;
     if (!a) return openChat(s.id);
     if (a.dataset.a === 'pin') { s.pinned = !s.pinned; dbPut(clone(s)); side(); }
-    else if (a.dataset.a === 'ren') { const t = prompt('Rename chat', s.title); if (t && t.trim()) { s.title = t.trim().slice(0, 60); s.titleAuto = false; dbPut(clone(s)); draw(); } }
-    else if (a.dataset.a === 'del' && confirm('Delete this chat permanently?')) { dbDel(s.id); SS = SS.filter(x => x !== s); if (S === s) newChat(); else side(); }
+    else if (a.dataset.a === 'ren') { const t = (await axPrompt('Rename chat', s.title)); if (t && t.trim()) { s.title = t.trim().slice(0, 60); s.titleAuto = false; dbPut(clone(s)); draw(); } }
+    else if (a.dataset.a === 'del' && (await axConfirm('Delete this chat permanently?'))) { dbDel(s.id); SS = SS.filter(x => x !== s); if (S === s) newChat(); else side(); }
   };
   $('.apLog', root).onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
@@ -14908,25 +14911,25 @@ body:not(.tb-edit) #taeFab,body:not(.tb-edit) #taeSay{display:none!important}
     try { dataVer++; } catch (e) { } save(); render();
     toast('' + list.length + ' entries fixed. You can Undo from the same panel.');
   }
-  window.tfSwapFix = function () {
+  window.tfSwapFix = async function () {
     var c = swapCands(); if (!c.length) return toast('Nothing to fix');
     var ex = c.slice(0, 8).map(function (w) { return '• ' + (w.subOrder || w.orderNo) + ': Sanding ' + nm(w, 'sanding').join('/') + ' | Polish ' + nm(w, 'polish').join('/') + '  →  Sanding ' + nm(w, 'polish').join('/') + ' | Polish ' + nm(w, 'sanding').join('/'); }).join('\n');
-    if (!confirm('Swap Sanding and Polish names in ' + c.length + ' entries?\n\n' + ex + (c.length > 8 ? '\n…and ' + (c.length - 8) + ' more' : ''))) return;
+    if (!(await axConfirm('Swap Sanding and Polish names in ' + c.length + ' entries?\n\n' + ex + (c.length > 8 ? '\n…and ' + (c.length - 8) + ' more' : '')))) return;
     commit(c, doSwap, 'swap');
   };
-  window.tfApplySug = function () {
+  window.tfApplySug = async function () {
     var gs = sugGroups(); if (!gs.length) return toast('No suggestions');
     var ex = gs.slice(0, 15).map(function (x) { return '• ' + x.g.name + '  →  ' + x.sg + '  (' + NAME_LBL[x.g.type] + ', ' + x.g.ids.size + ')'; }).join('\n');
-    if (!confirm('Replace these names with the registered ones?\n\n' + ex + (gs.length > 15 ? '\n…and ' + (gs.length - 15) + ' more' : ''))) return;
+    if (!(await axConfirm('Replace these names with the registered ones?\n\n' + ex + (gs.length > 15 ? '\n…and ' + (gs.length - 15) + ' more' : '')))) return;
     var map = {}, ids = new Set();
     gs.forEach(function (x) { map[x.g.type + '|' + prNorm(x.g.name)] = x.sg; x.g.ids.forEach(function (i) { ids.add(i); }); });
     var list = db.work.filter(function (w) { return ids.has(w.id); });
     commit(list, function (w) { applySug(w, map); }, 'names');
   };
-  window.tfUndo = function () {
+  window.tfUndo = async function () {
     var u; try { u = JSON.parse(localStorage.getItem(UKEY) || 'null'); } catch (e) { }
     if (!u || !u.items || !u.items.length) return toast('Nothing to undo');
-    if (!confirm('Undo the last fix (' + u.items.length + ' entries)?')) return;
+    if (!(await axConfirm('Undo the last fix (' + u.items.length + ' entries)?'))) return;
     u.items.forEach(function (s) {
       var w = db.work.find(function (x) { return x.id === s.id; }); if (!w) return;
       Object.keys(w).forEach(function (k) { delete w[k]; }); Object.assign(w, s); try { touch('work', w); } catch (e) { }
@@ -14940,10 +14943,10 @@ body:not(.tb-edit) #taeFab,body:not(.tb-edit) #taeSay{display:none!important}
     return String(w.notes || '').trim().toUpperCase() === 'TEST DATA';
   };
   function junkList() { return (db.work || []).filter(function (w) { return window.tfIsJunk(w, 'work'); }); }
-  window.tfPurgeTest = function () {
+  window.tfPurgeTest = async function () {
     var j = junkList(); if (!j.length) return toast('No test entries');
     var ex = j.slice(0, 8).map(function (w) { return '• ' + (w.subOrder || w.orderNo) + '  (' + (w.date || '') + ')'; }).join('\n');
-    if (!confirm('Delete ' + j.length + ' TEST DATA entries (also from cloud)?\n\n' + ex + (j.length > 8 ? '\n…and ' + (j.length - 8) + ' more' : ''))) return;
+    if (!(await axConfirm('Delete ' + j.length + ' TEST DATA entries (also from cloud)?\n\n' + ex + (j.length > 8 ? '\n…and ' + (j.length - 8) + ' more' : '')))) return;
     var ids = new Set(j.map(function (w) { return w.id; }));
     j.forEach(function (w) { db.deleted = db.deleted || {}; db.deleted[w.id] = Date.now(); try { untouch('work', w.id); } catch (e) { } });
     db.work = db.work.filter(function (w) { return !ids.has(w.id); });
@@ -15115,7 +15118,7 @@ body:not(.tb-edit) #taeFab,body:not(.tb-edit) #taeSay{display:none!important}
     var prog = null;
     try {
       await driveAuth(); var f = await driveFind(); if (!f) return alert('No "Thar ERP Backup.json" found in your Google Drive yet.');
-      if (!confirm('Restore from Drive file "' + f.name + '"?\n• Entries in the file replace the same entries in the app.\n• Missing entries are added.\n• Nothing in the app is deleted.')) return;
+      if (!(await axConfirm('Restore from Drive file "' + f.name + '"?\n• Entries in the file replace the same entries in the app.\n• Missing entries are added.\n• Nothing in the app is deleted.'))) return;
       prog = progressUI('Reading ' + f.name);
       var rd = await readBackup(await driveStream(f.id), { size: f.size, onProg: function (b, l) { prog.set(fmtB(b) + ' · ' + l.toLocaleString() + ' records', null); } });
       prog.close(); prog = null;
@@ -15517,7 +15520,7 @@ body.light .toast.tk-warn,body.light .toast.tk-err{color:#dc2626!important;borde
   wrap('attDayTap', function () { if (typeof attPaint !== 'undefined' && attPaint) toast('Attendance updated'); });
   (function () {
     var o = window.removeBuyer; if (typeof o !== 'function') return;
-    window.removeBuyer = function (b) { var n = (db.buyers || []).length, r = o.apply(this, arguments); if ((db.buyers || []).length < n) toast('Buyer removed'); return r; };
+    window.removeBuyer = async function (b) { var n = (db.buyers || []).length, r = await o.apply(this, arguments); if ((db.buyers || []).length < n) toast('Buyer removed'); return r; };
   })();
   (function () {
     var o = window.removePeopleCode; if (typeof o !== 'function') return;
@@ -16420,7 +16423,7 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
     if (blockers.length) return alert('Cannot ' + dir + ' this transfer yet.\n\nA later transfer uses the same entries: ' + blockers.map(function (b) { return b.label; }).join(', ') + '.\n\nUndo that one first, then try again.');
     var target = dir === 'undo' ? e.before : e.after, expect = dir === 'undo' ? e.after : e.before;
     var bad = conflicts(expect);
-    if (bad.length && !confirm('These entries were changed after the transfer: ' + bad.join(', ') + '.\n\n' + (dir === 'undo' ? 'Undo' : 'Redo') + ' will put them back exactly as they were ' + (dir === 'undo' ? 'before' : 'after') + ' the transfer and any later edits on them will be lost.\n\nContinue?')) return;
+    if (bad.length && !(await axConfirm('These entries were changed after the transfer: ' + bad.join(', ') + '.\n\n' + (dir === 'undo' ? 'Undo' : 'Redo') + ' will put them back exactly as they were ' + (dir === 'undo' ? 'before' : 'after') + ' the transfer and any later edits on them will be lost.\n\nContinue?'))) return;
     if (!(await askKey((dir === 'undo' ? 'Undo: ' : 'Redo: ') + e.label))) return;
     applyMap(target); e.status = dir === 'undo' ? 'undone' : 'done'; e.changedAt = Date.now();
     save(); render(); toast((dir === 'undo' ? 'Undone: ' : 'Redone: ') + e.label);
@@ -16478,6 +16481,156 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
   if (typeof _r === 'function') window.render = function () { var r = _r.apply(this, arguments); try { inject(); } catch (e) { console.error(e); } return r; };
   document.addEventListener('DOMContentLoaded', function () { try { inject(); } catch (e) { } });
   setTimeout(function () { try { inject(); } catch (e) { } }, 1500);
+})();
+</script>
+<style id="axPickCss">
+#axPick,#axPick *{box-sizing:border-box}
+#axPick{position:fixed;inset:0;z-index:2147483600;font-family:inherit;-webkit-tap-highlight-color:transparent}
+#axPick .apBk{position:absolute;inset:0;background:rgba(0,0,0,.5);animation:apFade .15s ease-out}
+#axPick .apBox{position:absolute;display:flex;flex-direction:column;background:var(--bg2,#1e293b);color:var(--text,#f8fafc);border:1px solid var(--line,rgba(255,255,255,.15));box-shadow:0 18px 50px rgba(0,0,0,.5);overflow:hidden}
+#axPick.sheet .apBox{left:50%;bottom:0;width:min(560px,100%);max-height:72vh;max-height:72dvh;border-radius:20px 20px 0 0;border-bottom:0;transform:translateX(-50%);animation:apUp .2s ease-out;padding-bottom:env(safe-area-inset-bottom,0px)}
+#axPick.pop .apBox{border-radius:14px;animation:apFade .12s ease-out}
+#axPick .apGrip{width:42px;height:4px;border-radius:4px;background:var(--muted,#94a3b8);opacity:.5;margin:8px auto 2px;flex:none}
+#axPick.pop .apGrip{display:none}
+#axPick .apHd{padding:8px 16px 8px;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#94a3b8);flex:none}
+#axPick.pop .apHd{display:none}
+#axPick .apSr{margin:4px 12px 8px;flex:none}
+#axPick .apSr input{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.15));background:rgba(128,128,128,.12);color:inherit;font:inherit;font-size:16px;outline:0}
+#axPick .apList{overflow-y:auto;overscroll-behavior:contain;padding:4px 6px 8px;-webkit-overflow-scrolling:touch}
+#axPick .apOp{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px 12px;min-height:46px;border-radius:12px;font-size:16px;line-height:1.3;cursor:pointer;word-break:break-word}
+#axPick.pop .apOp{min-height:38px;padding:8px 12px;font-size:14.5px}
+#axPick .apOp:hover,#axPick .apOp.hi{background:rgba(128,128,128,.18)}
+#axPick .apOp.on{font-weight:800;background:rgba(128,128,128,.14)}
+#axPick .apOp.on::after{content:"\2713";font-weight:900;flex:none}
+#axPick .apOp.dis{opacity:.38;cursor:not-allowed}
+#axPick .apOp.dis:hover{background:none}
+#axPick .apGr{padding:10px 12px 4px;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#94a3b8)}
+#axPick .apNo{padding:18px;text-align:center;color:var(--muted,#94a3b8);font-size:14px}
+#axAlert{position:fixed;inset:0;z-index:2147483601;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.55);animation:apFade .15s ease-out}
+#axAlert .aaBox{width:min(420px,100%);max-height:82vh;display:flex;flex-direction:column;background:var(--bg2,#1e293b);color:var(--text,#f8fafc);border:1px solid var(--line,rgba(255,255,255,.15));border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:18px}
+#axAlert .aaMsg{overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.5;margin-bottom:16px}
+#axAlert .aaRow{display:flex;justify-content:flex-end;gap:10px}
+#axAlert .aaIn{width:100%;margin:0 0 16px;padding:12px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.2));background:rgba(128,128,128,.14);color:inherit;font:inherit;font-size:16px;outline:0}
+#axAlert .aaNo{background:transparent}
+#axAlert .aaBtn{align-self:flex-end;min-width:96px;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.2));background:rgba(128,128,128,.2);color:inherit;font:inherit;font-weight:800;cursor:pointer}
+@keyframes apFade{from{opacity:0}to{opacity:1}}
+@keyframes apUp{from{transform:translate(-50%,40px);opacity:.4}to{transform:translate(-50%,0);opacity:1}}
+@media (prefers-reduced-motion:reduce){#axPick *,#axAlert{animation:none!important}}
+</style>
+<script id="axPickJs">
+(function () {
+  'use strict';
+  var cur = null;
+  function skip(s) { return !s || s.tagName !== 'SELECT' || s.disabled || s.multiple || s.size > 1 || s.hasAttribute('data-native') || (s.closest && s.closest('#axPick')); }
+  function labelOf(s) {
+    try {
+      var f = s.closest('.field'), l = f && f.querySelector('label');
+      if (l) return (l.firstElementChild && l.childNodes.length > 1 ? l.textContent : l.textContent).trim().replace(/\s+/g, ' ');
+      return (s.getAttribute('aria-label') || s.title || '').trim();
+    } catch (e) { return ''; }
+  }
+  function close() { if (!cur) return; var c = cur; cur = null; c.el.remove(); document.removeEventListener('keydown', c.kd, true); window.removeEventListener('resize', c.rz); document.removeEventListener('scroll', c.sc, true); }
+  function open(sel) {
+    close();
+    var opts = [].slice.call(sel.children), items = [], idx = 0;
+    opts.forEach(function (n) {
+      if (n.tagName === 'OPTGROUP') { items.push({ g: n.label }); [].slice.call(n.children).forEach(function (o) { items.push({ o: o, i: o.index }); }); }
+      else if (n.tagName === 'OPTION') items.push({ o: n, i: n.index });
+    });
+    var many = items.filter(function (x) { return x.o; }).length > 9;
+    var wide = window.matchMedia('(min-width:700px)').matches;
+    var el = document.createElement('div'); el.id = 'axPick'; el.className = wide ? 'pop' : 'sheet';
+    el.innerHTML = '<div class="apBk"></div><div class="apBox" role="listbox"><div class="apGrip"></div>' + (labelOf(sel) ? '<div class="apHd"></div>' : '') + (many ? '<div class="apSr"><input type="search" placeholder="Search" autocomplete="off"></div>' : '') + '<div class="apList"></div></div>';
+    var box = el.querySelector('.apBox'), list = el.querySelector('.apList'), hd = el.querySelector('.apHd'), inp = el.querySelector('input');
+    if (hd) hd.textContent = labelOf(sel);
+    var rows = [];
+    function draw(q) {
+      list.innerHTML = ''; rows = []; q = (q || '').toLowerCase();
+      items.forEach(function (x) {
+        if (x.g != null) { var g = document.createElement('div'); g.className = 'apGr'; g.textContent = x.g; g.dataset.g = '1'; list.appendChild(g); return; }
+        var t = x.o.textContent; if (q && t.toLowerCase().indexOf(q) < 0) return;
+        var d = document.createElement('div'); d.className = 'apOp' + (x.i === sel.selectedIndex ? ' on' : '') + (x.o.disabled ? ' dis' : ''); d.setAttribute('role', 'option');
+        var sp = document.createElement('span'); sp.textContent = t || '\u00a0'; d.appendChild(sp); d.dataset.i = x.i;
+        d.addEventListener('click', function (e) { e.stopPropagation(); if (x.o.disabled) return; pick(x.i); });
+        list.appendChild(d); if (!x.o.disabled) rows.push(d);
+      });
+      if (!list.firstChild) list.innerHTML = '<div class="apNo">No match</div>';
+    }
+    function pick(i) { var changed = sel.selectedIndex !== i; sel.selectedIndex = i; close(); if (changed) { sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); } }
+    function hi(n) { rows.forEach(function (r) { r.classList.remove('hi'); }); if (rows[n]) { rows[n].classList.add('hi'); rows[n].scrollIntoView({ block: 'nearest' }); } idx = n; }
+    draw('');
+    document.body.appendChild(el);
+    // position
+    if (wide) {
+      var r = sel.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight, w = Math.max(r.width, 240);
+      var left = Math.min(Math.max(8, r.left), vw - w - 8), below = vh - r.bottom - 10, above = r.top - 10;
+      box.style.width = w + 'px'; box.style.left = left + 'px';
+      var mh = Math.min(380, Math.max(below, above));
+      if (below >= Math.min(260, mh) || below >= above) { box.style.top = (r.bottom + 4) + 'px'; box.style.maxHeight = Math.min(380, below) + 'px'; }
+      else { box.style.bottom = (vh - r.top + 4) + 'px'; box.style.maxHeight = Math.min(380, above) + 'px'; }
+    }
+    var on = list.querySelector('.apOp.on'); if (on) on.scrollIntoView({ block: 'center' });
+    var si = rows.indexOf(on); hi(si < 0 ? 0 : si);
+    el.querySelector('.apBk').addEventListener('click', close);
+    if (inp) { inp.addEventListener('input', function () { draw(inp.value); hi(0); }); if (wide) setTimeout(function () { inp.focus(); }, 30); }
+    var kd = function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); hi(Math.min(rows.length - 1, idx + 1)); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); hi(Math.max(0, idx - 1)); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (rows[idx]) pick(+rows[idx].dataset.i); }
+    };
+    document.addEventListener('keydown', kd, true);
+    var rz = function () { close(); }, sc = function (e) { if (wide && !box.contains(e.target)) close(); };
+    window.addEventListener('resize', rz); document.addEventListener('scroll', sc, true);
+    cur = { el: el, kd: kd, rz: rz, sc: sc };
+  }
+  function hit(e) { var s = e.target && e.target.closest ? e.target.closest('select') : null; return skip(s) ? null : s; }
+  document.addEventListener('mousedown', function (e) { if (hit(e)) e.preventDefault(); }, true);
+  document.addEventListener('click', function (e) { var s = hit(e); if (!s) return; e.preventDefault(); e.stopPropagation(); open(s); }, true);
+  document.addEventListener('keydown', function (e) {
+    if (cur) return;
+    var s = e.target; if (skip(s)) return;
+    if (e.key === ' ' || e.key === 'F4' || (e.altKey && e.key === 'ArrowDown')) { e.preventDefault(); open(s); }
+  }, true);
+
+  /* themed confirm / prompt (return a Promise). One dialog at a time: a second call while one is open answers "cancel". */
+  function dlg(msg, kind, def) {
+    return new Promise(function (res) {
+      if (document.getElementById('axDlg')) return res(kind === 'p' ? null : false);
+      var o = document.createElement('div'); o.id = 'axAlert'; o.className = 'axDlgBk';
+      o.innerHTML = '<div class="aaBox" id="axDlg" role="dialog"><div class="aaMsg"></div>' + (kind === 'p' ? '<input class="aaIn" type="text" autocomplete="off">' : '') + '<div class="aaRow"><button type="button" class="aaBtn aaNo">Cancel</button><button type="button" class="aaBtn aaOk">OK</button></div></div>';
+      o.querySelector('.aaMsg').textContent = String(msg == null ? '' : msg);
+      var inp = o.querySelector('.aaIn'); if (inp) inp.value = def == null ? '' : String(def);
+      var fin = function (v) { if (!o.parentNode) return; document.removeEventListener('keydown', kk, true); window.removeEventListener('popstate', pp); o.remove(); res(v); };
+      var ok = function () { fin(kind === 'p' ? inp.value : true); }, no = function () { fin(kind === 'p' ? null : false); };
+      var kk = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); no(); } else if (e.key === 'Enter' && !(e.target && e.target.classList && e.target.classList.contains('aaNo'))) { e.preventDefault(); e.stopPropagation(); ok(); } };
+      var pp = function () { no(); };
+      o.querySelector('.aaOk').addEventListener('click', ok); o.querySelector('.aaNo').addEventListener('click', no);
+      o.addEventListener('click', function (e) { if (e.target === o) no(); });
+      document.addEventListener('keydown', kk, true); window.addEventListener('popstate', pp);
+      document.body.appendChild(o);
+      if (inp) { inp.focus(); inp.select(); } else o.querySelector('.aaOk').focus();
+    });
+  }
+  window.axConfirm = function (msg) { return dlg(msg, 'c'); };
+  window.axPrompt = function (msg, def) { return dlg(msg, 'p', def); };
+
+  /* themed notice instead of the system alert box */
+  var nativeAlert = window.alert;
+  window.__nativeAlert = nativeAlert;
+  window.alert = function (msg) {
+    try {
+      var o = document.createElement('div'); o.id = 'axAlert';
+      o.innerHTML = '<div class="aaBox" role="alertdialog"><div class="aaMsg"></div><button type="button" class="aaBtn">OK</button></div>';
+      o.querySelector('.aaMsg').textContent = String(msg == null ? '' : msg);
+      var done = function () { document.removeEventListener('keydown', kk, true); o.remove(); };
+      var kk = function (e) { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(); } };
+      o.querySelector('.aaBtn').addEventListener('click', done);
+      o.addEventListener('click', function (e) { if (e.target === o) done(); });
+      document.addEventListener('keydown', kk, true);
+      document.body.appendChild(o); o.querySelector('.aaBtn').focus();
+    } catch (e) { nativeAlert.call(window, msg); }
+  };
 })();
 </script>
 </body>
