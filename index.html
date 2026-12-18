@@ -1806,7 +1806,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.176';
+const APP_VER = 'V1.0.177';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -2985,7 +2985,7 @@ function stampDone(x, wasComplete) {   // first-time "done" date: set once, neve
 function carpDateSplit(x, prev) {
   const pc = (Array.isArray(prev) ? prev : []).filter(p => Number(p.done) > 0 && p.date);
   if (!pc.length) return x;
-  const key = p => prNorm(p.name) + '|' + (p.link || '') + '|' + prNorm(p.supplier || ''), used = new Set(), out = []; let n = 0;
+  const key = p => prNorm(p.name) + '|' + (p.link || '') + '|' + (p.srcMode || '') + '|' + prNorm(p.supplier || ''), used = new Set(), out = []; let n = 0;
   (x.carpenterSplits || []).forEach(sp => {
     const i = pc.findIndex((p, j) => !used.has(j) && key(p) === key(sp));
     if (i < 0) { out.push(sp); return; }
@@ -3003,7 +3003,7 @@ function fillBalDates(x, prev) {       // carpenter balance rows with pcs but no
   const pc = Array.isArray(prev) ? prev : [];
   (x.carpenterSplits || []).forEach(s => {
     if (Number(s.done) > 0 && !s.date) {
-      const m = pc.find(p => p.date && Number(p.done) > 0 && p.name === s.name && (p.link || '') === (s.link || ''));
+      const m = pc.find(p => p.date && Number(p.done) > 0 && p.name === s.name && (p.link || '') === (s.link || '') && (p.srcMode || '') === (s.srcMode || ''));
       s.date = m ? m.date : todayStr();
     }
   });
@@ -3017,7 +3017,7 @@ function prDoneDate(w) {               // date used when pcs have no carpenter b
 }
 function prPortions(w, type) {         // -> array (same order as splitsOf(w,type)) of [{q, date}] portions
   const fb = prDoneDate(w), byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
-  const pool = splitsOf(w, 'carpenter').filter(c => Number(c.done) > 0).map(c => ({ q: Number(c.done), date: String(c.date || '').slice(0, 10) || fb, owner: prNorm(c.link), kind: 'c' })).sort(byDate);
+  const pool = splitsOf(w, 'carpenter').filter(c => Number(c.done) > 0).map(c => ({ q: Number(c.done), date: String(c.date || '').slice(0, 10) || fb, owner: c.srcMode === 'production' ? '' : prNorm(c.link), kind: 'c', mode: c.srcMode || '', direct: !!c.srcMode })).sort(byDate);
   const assign = (splits, src, passes, by) => {
     const res = splits.map(() => []), need = splits.map(sp => Number(sp.done) || 0);
     passes.forEach(ok => splits.forEach((sp, i) => {
@@ -3032,14 +3032,14 @@ function prPortions(w, type) {         // -> array (same order as splitsOf(w,typ
   };
   const pol = splitsOf(w, 'polish');
   // Polish: pcs balanced by a carpenter "From Polish = this contractor" first, then unlinked balances, then any left over
-  const polRes = assign(pol, pool, [(sp, t) => t.owner && t.owner === prNorm(sp.name), (sp, t) => !t.owner, () => true]);
+  const polRes = assign(pol, pool, [(sp, t) => !t.direct && t.owner && t.owner === prNorm(sp.name), (sp, t) => !t.direct && !t.owner, (sp, t) => !t.direct]);
   if (type === 'polish') return polRes;
   // Sanding: same person as polish -> same dates; sanding-only people -> polish contractor's dates; rest -> carpenter balance dates
   const src = [];
   pol.forEach((sp, i) => polRes[i].forEach(t => src.push({ q: t.q, date: t.date, owner: prNorm(sp.name), from: prNorm(sp.link), pname: sp.name, kind: 'p' })));
   const one = new Set(splitsOf(w, 'sanding').map(sp => prNorm(sp.name)).filter(Boolean)).size === 1;
   src.sort(byDate); pool.forEach(t => src.push(t));
-  return assign(splitsOf(w, 'sanding'), src, [(sp, t) => t.kind === 'p' && t.from === prNorm(sp.name), (sp, t) => t.kind === 'p' && !t.from && t.owner === prNorm(sp.name), (sp, t) => t.kind === 'p' && !t.from, (sp, t) => !t.from],
+  return assign(splitsOf(w, 'sanding'), src, [(sp, t) => t.kind === 'c' && t.mode === 'sanding' && t.owner === prNorm(sp.name), (sp, t) => t.kind === 'p' && t.from === prNorm(sp.name), (sp, t) => t.kind === 'p' && !t.from && t.owner === prNorm(sp.name), (sp, t) => t.kind === 'p' && !t.from, (sp, t) => !t.from && t.mode !== 'production' && !(t.mode === 'sanding' && t.owner && t.owner !== prNorm(sp.name))],
     (sp, t) => t.kind === 'p' && (t.from === prNorm(sp.name) || (!t.from && one)) ? t.pname : '');
 }
 function prCollect(A, type) {
@@ -3073,7 +3073,7 @@ function prCollect(A, type) {
     splitsOf(w, type).forEach((sp, si) => {
       const q = Number(sp.done) || 0, p = resolve(sp.name);
       if (!p) { if (String(sp.name || '').trim()) note(sp.name, q); return; }
-      const mk = (qq, dd, by) => rows.push({ ...base, pby: by || '', key: p.key, date: dd, alloc: qq, done: qq, cbm: total ? cbmT * qq / total : 0, source: sp.supplier || '', link: sp.link || '', linkSrc: sp.linkSrc || '', stDone: total > 0 && stg(w, type).done >= total });
+      const mk = (qq, dd, by) => rows.push({ ...base, pby: by || '', key: p.key, date: dd, alloc: qq, done: qq, cbm: total ? cbmT * qq / total : 0, source: sp.supplier || '', link: sp.link || '', srcMode: sp.srcMode || '', stDone: total > 0 && stg(w, type).done >= total });
       if (PO) { const ps = PO[si]; if (ps && ps.length) ps.forEach(t => mk(t.q, t.date, t.by)); else mk(q, prDoneDate(w)); }
       else mk(q, String(sp.date || '').slice(0, 10));
     });
@@ -3273,7 +3273,7 @@ function prEntryCard(r) {
     : `<div class="qty3"><div><small>ALLOCATED</small><b>${prQ(r.alloc)}</b></div><div><small>COMPLETED</small><b style="color:var(--green2)">${prQ(r.done)}</b></div><div><small>PENDING</small><b style="color:${pend ? 'var(--amber)' : 'var(--green2)'}">${prQ(pend)}</b></div></div><div class="small muted">Allocated ${prQ(r.alloc)} of total order qty ${prQ(r.total)} pcs · Completed volume: ${prC(r.cbm)} CBM</div>`;
   return `<div class="item wc ${r.complete ? 'ok' : ''}" style="cursor:pointer" onclick="viewWork('${r.workId}')">
     <div class="wc-top"><div class="wc-tae">${hl(r.tae || 'No TAE')}</div><div class="qchips">${r.buyer ? `<span class="pill blue">${hl(r.buyer)}</span>` : ''}${r.source ? `<span class="pill amber">${esc(r.source)}</span>` : ''}<span class="pill ${r.complete ? '' : 'red'}">${r.complete ? 'ENTRY COMPLETE' : 'ENTRY PENDING'}</span></div></div>
-    <div class="wc-g">${g('Sub Order', r.sub)}${g('Item Code', r.item)}${g('Item Name', r.itemName)}${g('Size', r.size)}${g('Date', r.date)}${r.via ? g('Carpenter', r.via) : ''}${r.link ? g(PR.type === 'polish' ? 'From Sanding' : 'From Polish', r.link) : ''}${r.linkSrc ? g('Sanding By', r.linkSrc) : ''}${r.pby ? g('Polished By', r.pby) : ''}${r.target ? g('Target', r.target) : ''}${W.woodSupplier ? g('Wood Supplier', W.woodSupplier) : ''}${nm('polish') ? g('Polish Contractor', nm('polish')) : ''}${nm('sanding') ? g('Sanding Contractor', nm('sanding')) : ''}</div>
+    <div class="wc-g">${g('Sub Order', r.sub)}${g('Item Code', r.item)}${g('Item Name', r.itemName)}${g('Size', r.size)}${g('Date', r.date)}${r.via ? g('Carpenter', r.via) : ''}${r.srcMode ? g('Balance Source', srcModeTxt(r)) : r.link ? g(PR.type === 'polish' ? 'From Sanding' : 'From Polish', r.link) : ''}${r.pby ? g('Polished By', r.pby) : ''}${r.target ? g('Target', r.target) : ''}${W.woodSupplier ? g('Wood Supplier', W.woodSupplier) : ''}${nm('polish') ? g('Polish Contractor', nm('polish')) : ''}${nm('sanding') ? g('Sanding Contractor', nm('sanding')) : ''}</div>
     ${qty}
     ${supply ? '' : `<div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${pct}%"></div></div>`}
   </div>`;
@@ -3834,16 +3834,26 @@ function openWorkEntry() {  workEditId = null; viewWorkId = null; prevTab = 'hom
 
 function polPairs() {
   const m = new Map();
-  getSplitsFromDOM('polish').forEach(p => { const k = prNorm(p.name) + '|' + prNorm(p.link); const g = m.get(k) || { name: p.name, src: p.link || '', done: 0 }; g.done += p.done; m.set(k, g); });
+  getSplitsFromDOM('polish').forEach(p => { const k = prNorm(p.name); const g = m.get(k) || { name: p.name, src: '', done: 0 }; g.done += p.done; m.set(k, g); });
   return [...m.values()];
 }
-function carpOpts(pairs, selName, selSrc) {
-  let l = (pairs || []).map(x => typeof x === 'string' ? { name: x, src: '', done: null } : x);
-  if (selName && !l.some(x => prNorm(x.name) === prNorm(selName) && prNorm(x.src) === prNorm(selSrc))) l = l.concat({ name: selName, src: selSrc || '', done: null });
-  return '<option value="">Any/None</option>' + l.map(x => {
-    const on = selName && prNorm(x.name) === prNorm(selName) && prNorm(x.src) === prNorm(selSrc || '');
-    return `<option value="${esc(x.name)}" data-src="${esc(x.src || '')}" ${on ? 'selected' : ''}>${esc(x.name)}${x.src ? ' (from ' + esc(x.src) + ')' : ''}${x.done != null ? ' · ' + x.done + ' pcs' : ''}</option>`;
-  }).join('');
+function srcModeTxt(r) {              // text for a carpenter row that did not come from Polish
+  if (!r || !r.srcMode) return '';
+  return r.srcMode === 'production' ? 'Direct from Production (no Sanding / Polish)' : 'Direct from Sanding' + (String(r.link || '').trim() ? ' · ' + String(r.link).trim() : '');
+}
+function carpOpts(pairs, selName, selMode, sandNames) {
+  // Carpenter balance comes from Polish only. "Direct" options are used only when the person selects them.
+  const mode = selMode === 'sanding' || selMode === 'production' ? selMode : '';
+  let l = (pairs || []).map(x => typeof x === 'string' ? { name: x, done: null } : x);
+  if (mode === '' && selName && !l.some(x => prNorm(x.name) === prNorm(selName))) l = l.concat({ name: selName, done: null });
+  let sn = (sandNames || getSplitsFromDOM('sanding').map(x => x.name)).map(x => String(x || '').trim()).filter(Boolean);
+  sn = sn.filter((x, i) => sn.findIndex(y => prNorm(y) === prNorm(x)) === i);
+  if (mode === 'sanding' && selName && !sn.some(x => prNorm(x) === prNorm(selName))) sn.push(selName);
+  const o = (v, m, label, on) => `<option value="${esc(v)}" data-mode="${m}" ${on ? 'selected' : ''}>${esc(label)}</option>`;
+  return '<option value="">Any/None</option>'
+    + l.map(x => o(x.name, '', x.name + (x.done != null ? ' · ' + x.done + ' pcs' : ''), mode === '' && selName && prNorm(x.name) === prNorm(selName))).join('')
+    + sn.map(x => o(x, 'sanding', 'Direct from Sanding · ' + x, mode === 'sanding' && prNorm(x) === prNorm(selName))).join('')
+    + o('__production', 'production', 'Direct from Production (no Sanding / Polish)', mode === 'production');
 }
 function chainIssues(sand, pol, carp) {
   const N = prNorm, sum = a => a.reduce((t, x) => t + Number(x.done || 0), 0), out = { polish: [], carpenter: [] }, T = 1e-9;
@@ -3852,12 +3862,17 @@ function chainIssues(sand, pol, carp) {
     const g = new Map(); pol.forEach(r => { if (r.link) g.set(N(r.link), (g.get(N(r.link)) || 0) + r.done); });
     g.forEach((q, k) => { const have = sum(sand.filter(x => N(x.name) === k)), nm = (pol.find(r => N(r.link) === k) || {}).link; if (q > have + T) out.polish.push('Polish linked to ' + nm + ' is ' + q + ' pcs, but ' + nm + ' finished only ' + have + ' in Sanding.'); });
   }
+  const cp = carp.filter(r => !r.srcMode);     // balance pcs that come from Polish
   if (pol.length) {
-    if (sum(carp) > sum(pol) + T) out.carpenter.push('Carpenter total ' + sum(carp) + ' is more than Polish done ' + sum(pol) + '.');
-    const g = new Map(), h = new Map();
-    carp.forEach(r => { if (!r.link) return; const k = N(r.link) + '|' + N(r.linkSrc); g.set(k, { r, q: (g.get(k) ? g.get(k).q : 0) + r.done }); h.set(N(r.link), (h.get(N(r.link)) || 0) + r.done); });
-    g.forEach(({ r, q }) => { const have = sum(pol.filter(x => N(x.name) === N(r.link) && (!r.linkSrc || N(x.link) === N(r.linkSrc)))), lb = r.link + (r.linkSrc ? ' (from ' + r.linkSrc + ')' : ''); if (q > have + T) out.carpenter.push('Carpenter entries from ' + lb + ' are ' + q + ' pcs, but Polish finished only ' + have + '.'); });
-    h.forEach((q, k) => { const have = sum(pol.filter(x => N(x.name) === k)), nm = (carp.find(r => N(r.link) === k) || {}).link; if (q > have + T) out.carpenter.push('Carpenter entries from ' + nm + ' are ' + q + ' pcs, but ' + nm + ' finished only ' + have + ' in Polish.'); });
+    if (sum(cp) > sum(pol) + T) out.carpenter.push('Carpenter total ' + sum(cp) + ' is more than Polish done ' + sum(pol) + '.');
+    const h = new Map();
+    cp.forEach(r => { if (r.link) h.set(N(r.link), (h.get(N(r.link)) || 0) + r.done); });
+    h.forEach((q, k) => { const have = sum(pol.filter(x => N(x.name) === k)), nm = (cp.find(r => N(r.link) === k) || {}).link; if (q > have + T) out.carpenter.push('Carpenter entries from ' + nm + ' are ' + q + ' pcs, but ' + nm + ' finished only ' + have + ' in Polish.'); });
+  }
+  if (sand.length) {
+    const d = new Map();
+    carp.filter(r => r.srcMode === 'sanding' && r.link).forEach(r => d.set(N(r.link), (d.get(N(r.link)) || 0) + r.done));
+    d.forEach((q, k) => { const have = sum(sand.filter(x => N(x.name) === k)) - sum(pol.filter(x => N(x.link) === k)), nm = (carp.find(r => r.srcMode === 'sanding' && N(r.link) === k) || {}).link; if (q > have + T) out.carpenter.push('Carpenter entries direct from Sanding (' + nm + ') are ' + q + ' pcs, but only ' + Math.max(have, 0) + ' pcs of ' + nm + ' are not yet sent to Polish.'); });
   }
   return out;
 }
@@ -3868,7 +3883,7 @@ function chainIssues(sand, pol, carp) {
 }));
 function syncCarpOptions() {
   const pairs = polPairs();
-  document.querySelectorAll('#splits-carpenter select.split-link').forEach(sel => { const o = sel.selectedOptions[0], n = sel.value, sr = o ? o.dataset.src || '' : ''; sel.innerHTML = carpOpts(pairs, n, sr); });
+  document.querySelectorAll('#splits-carpenter select.split-link').forEach(sel => { const o = sel.selectedOptions[0], md = o ? o.dataset.mode || '' : '', n = md === 'production' ? '' : sel.value; sel.innerHTML = carpOpts(pairs, n, md); });
 }
 function linkOpts(names, sel) {
   const l = [...new Set([...names, sel].filter(Boolean))];
@@ -3885,7 +3900,7 @@ function splitRowHtml(stage, name = '', qty = '', done = '0', date = '', link = 
   const listId = `dl-${stage}`;
   let linkHtml = '';
   if (stage === 'carpenter') {
-      linkHtml = `<div class="field"><label>From Polish</label><select class="split-link">${carpOpts(polishNames, link, linkSrc)}</select></div>`;
+      linkHtml = `<div class="field"><label>Balance From</label><select class="split-link">${carpOpts(polishNames, link, linkSrc, sandNames)}</select></div>`;
   }
   if (stage === 'polish') linkHtml = `<div class="field"><label>From Sanding</label><select class="split-link">${linkOpts(sandNames || getSplitsFromDOM('sanding').map(s => s.name), link)}</select></div>`;
   const mainSup = (document.querySelector('#workForm [name=woodSupplier]')?.value || '').trim();
@@ -4050,8 +4065,8 @@ function getSplitsFromDOM(stage) {
       qty: splitRowQty(r),
       done: Number(r.querySelector('.split-done')?.value || 0),
       date: r.querySelector('.split-date')?.value || '',
-      link: r.querySelector('.split-link')?.value || '',
-      linkSrc: r.querySelector('select.split-link')?.selectedOptions[0]?.dataset.src || '',
+      link: r.querySelector('.split-link')?.selectedOptions?.[0]?.dataset.mode === 'production' ? '' : (r.querySelector('.split-link')?.value || ''),
+      srcMode: r.dataset.stage === 'carpenter' ? (r.querySelector('select.split-link')?.selectedOptions[0]?.dataset.mode || '') : '',
       supplier: r.querySelector('.split-supplier')?.value.trim() || ''
   })).filter(x => x.name && x.qty > 0);
 }
@@ -4471,7 +4486,7 @@ function renderWorkDetailCard(x) {
     const a = stg(x, k), sp = splitsOf(x, k), cls = noSt(x, k) || (a.alloc && s.total > 0 && a.done >= s.total) ? 'done' : a.done ? 'part' : '';
     return `<div class="tl-n ${cls}"><div style="display:flex;justify-content:space-between;gap:8px"><b>${ic} ${l}</b><span class="small muted">${noSt(x, k) ? 'Not required' : a.done + ' / ' + s.total + ' done'}</span></div>
       <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${s.total ? Math.min(100, a.done / s.total * 100) : 0}%"></div></div>
-      ${sp.map(q => { const pd = rowPend(x, k, q); return `<div class="tl-r"><span><b>${hl(q.name)}</b>${q.link ? ` <small style="color:var(--amber)">from ${esc(q.link)}</small>` : ''}${k === 'carpenter' ? `<br><small class="muted">${esc(q.date || '')}</small>` : ''}</span><span style="text-align:right">${esc(q.done)} done</span></div>`; }).join('') || `<small class="muted">${noSt(x, k) ? 'Not required for this item' : 'No entry yet'}</small>`}</div>`;
+      ${sp.map(q => { const pd = rowPend(x, k, q); return `<div class="tl-r"><span><b>${hl(q.name)}</b>${q.srcMode ? ` <small style="color:var(--amber)">${esc(srcModeTxt(q))}</small>` : q.link ? ` <small style="color:var(--amber)">from ${esc(q.link)}</small>` : ''}${k === 'carpenter' ? `<br><small class="muted">${esc(q.date || '')}</small>` : ''}</span><span style="text-align:right">${esc(q.done)} done</span></div>`; }).join('') || `<small class="muted">${noSt(x, k) ? 'Not required for this item' : 'No entry yet'}</small>`}</div>`;
   };
   const hwOn = [...HW.filter(([k]) => x[k]).map(h => h[1]), ...(x.fitCustomHardwareEnabled && x.fitCustomHardware ? [x.fitCustomHardware] : [])];
   const hw = hwOn.length ? hwOn.map(l => `<span class="pill">${esc(l)}</span>`).join('') : '<span class="small muted">No hardware attached</span>';
@@ -4519,10 +4534,10 @@ function editWork(idv, preset) {
   [...HWK, ...QCK, 'fitCustomHardwareEnabled'].forEach(k => { if (f.elements[k]) f.elements[k].checked = !!x[k]; });
   if (x.workComplete && x.qcV !== 2) QC_ITEMS.forEach(([k]) => f.elements[k].checked = true);
   if (x.fitCustomHardwareEnabled) document.getElementById('fitCustomHardwareWrap')?.classList.remove('hidden');
-  const pN = (() => { const m = new Map(); splitsOf(x, 'polish').filter(s => s.name).forEach(s => { const k = prNorm(s.name) + '|' + prNorm(s.link); const g = m.get(k) || { name: s.name, src: s.link || '', done: 0 }; g.done += Number(s.done || 0); m.set(k, g); }); return [...m.values()]; })();
+  const pN = (() => { const m = new Map(); splitsOf(x, 'polish').filter(s => s.name).forEach(s => { const k = prNorm(s.name); const g = m.get(k) || { name: s.name, src: '', done: 0 }; g.done += Number(s.done || 0); m.set(k, g); }); return [...m.values()]; })();
   ['sanding', 'polish', 'carpenter'].forEach(k => {
     const box = document.getElementById('splits-' + k), sp = splitsOf(x, k); if (!box) return;
-    box.innerHTML = sp.length ? sp.map(r => splitRowHtml(k, r.name, r.qty, r.done, r.date, r.link, pN, r.supplier||'', splitsOf(x, 'sanding').map(s => s.name), r.linkSrc || '')).join('')
+    box.innerHTML = sp.length ? sp.map(r => splitRowHtml(k, r.name, r.qty, r.done, r.date, r.link, pN, r.supplier||'', splitsOf(x, 'sanding').map(s => s.name), r.srcMode || '')).join('')
       : splitRowHtml(k, '', '', '0', '', '', pN);
   });
   if (f.elements.needsRepair) { f.elements.needsRepair.checked = !!x.needsRepair; if (x.needsRepair && f.elements.noRepair) f.elements.noRepair.checked = false; repSync(); syncRepairPartRows(repairPartsOf(x)); }
@@ -5740,7 +5755,7 @@ async function osxHtml(data, A) {
         if (!sp.length) return '<div class="oxb"><div class="oxh">' + l + '<span>Not started</span></div>' + (k === 'carpenter' ? polBal() : '') + '</div>';
         const lines = sp.map(p => {
           const d = N(p.done), al = N(p.qty);
-          return '<div class="oxl"><b>' + e(p.name || '-') + '</b> — <b>' + d + '</b> of ' + q + ' pcs done' + (k === 'carpenter' ? ' · ' + (p.date ? e(osxDate(p.date)) : '<span class="oxm2">date not entered</span>') + (String(p.link || '').trim() ? ' (<b>' + e(String(p.link).trim()) + '</b>)' : '') : '') + '</div>';
+          return '<div class="oxl"><b>' + e(p.name || '-') + '</b> — <b>' + d + '</b> of ' + q + ' pcs done' + (k === 'carpenter' ? ' · ' + (p.date ? e(osxDate(p.date)) : '<span class="oxm2">date not entered</span>') + (p.srcMode ? ' (<b>' + e(srcModeTxt(p)) + '</b>)' : String(p.link || '').trim() ? ' (<b>' + e(String(p.link).trim()) + '</b>)' : '') : '') + '</div>';
         }).join('');
         return '<div class="oxb"><div class="oxh">' + l + '<span>Total ' + tot + ' of ' + q + ' pcs</span></div>' + lines + (k === 'carpenter' ? polBal() : '') + '</div>';
       };
@@ -5804,7 +5819,7 @@ function rsEntry(r, w, type, name, sn) {
   const first = type === 'woodSupplier' ? (r.source === 'Wood Supply' ? 'Wood Supply' : 'Balance Supply' + (r.via ? ' via ' + e(r.via) : '')) : RS_STAGE[type];
   const others = ['sanding', 'polish', 'carpenter'].filter(k => k !== type).map(k => '<div class="oxl">' + RS_STAGE[k] + ' : <b>' + e(rsWho(w, k)) + '</b></div>').join('');
   const det = '<div class="oxb"><div class="oxh">' + first + '<span>' + prQ(r.done) + ' of ' + prQ(tot) + ' pcs done</span></div>' +
-    '<div class="oxl"><b>' + e(name) + '</b> — <b>' + prQ(r.done) + '</b> of ' + prQ(tot) + ' pcs done · ' + e(osxDate(r.date)) + (String(r.link || '').trim() ? ' (from ' + (type === 'polish' ? 'Sanding' : 'Polish') + ' <b>' + e(String(r.link).trim()) + '</b>' + (r.linkSrc ? ', sanded by <b>' + e(r.linkSrc) + '</b>' : '') + ')' : '') + '</div>' +
+    '<div class="oxl"><b>' + e(name) + '</b> — <b>' + prQ(r.done) + '</b> of ' + prQ(tot) + ' pcs done · ' + e(osxDate(r.date)) + (r.srcMode ? ' (<b>' + e(srcModeTxt(r)) + '</b>)' : String(r.link || '').trim() ? ' (from ' + (type === 'polish' ? 'Sanding' : 'Polish') + ' <b>' + e(String(r.link).trim()) + '</b>)' : '') + '</div>' +
     (type === 'sanding' ? '<div class="oxl">Polished By : <b>' + e(r.pby || 'Not specified / not polished') + '</b></div>' : '') + '</div>' +
     '<div class="oxb"><div class="oxh">Status<span>' + (r.complete ? 'COMPLETE' : 'Pending ' + prQ(pend) + ' of ' + prQ(tot) + ' pcs') + '</span></div>' + others +
     (r.target ? '<div class="oxl">Target Date : <b>' + e(osxDate(r.target)) + '</b></div>' : '') + '</div>';
@@ -5921,7 +5936,7 @@ function rscRow(it, first, span, raw) {
     '<td>' + wb(r.item || '') + (r.buyer ? ' ' + e(r.buyer) : '') + '</td><td>' + wb(r.sub || r.tae || '') + '</td>' +
     '<td class="l"><b>' + e(r.itemName || '') + '</b>' + (r.size ? ' <span class="sz">· ' + e(r.size) + '</span>' : '') + '</td>' +
     '<td><b>' + prQ(r.done) + '</b></td><td>' + (pc ? pc.toFixed(3) : '-') + '</td><td>' + prC(r.cbm) + '</td>' +
-    '<td><b>' + prQ(r.done) + '</b> of ' + prQ(tot) + (link ? '<br>from Polish <b>' + e(link) + '</b>' : '') + '</td>' + oth +
+    '<td><b>' + prQ(r.done) + '</b> of ' + prQ(tot) + (r.srcMode ? '<br><b>' + e(srcModeTxt(r)) + '</b>' : link ? '<br>from Polish <b>' + e(link) + '</b>' : '') + '</td>' + oth +
     '<td>' + (r.target ? '<b>' + e(osxDate(r.target)) + '</b>' : '-') + '</td>' +
     (type === 'carpenter' ? (first ? '<td rowspan="' + span + '"><b>' + e(rscTime(raw.attOf(g.name))) + '</b></td>' : '') : '<td>' + (r.complete ? '<b>COMPLETE</b>' : 'Pending <b>' + prQ(pend) + '</b> of ' + prQ(tot)) + '</td>') + '<td class="l">' + rsVend(vend, type === 'carpenter' && String(r.source || '').trim() !== '') + '</td></tr>';
 }
@@ -11385,6 +11400,7 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.177: Carpenter balance now counts Polish only (no Sanding source in the list). New options in the carpenter row: Direct from Sanding and Direct from Production. They are used only when selected and show in the carpenter report.
   V1.0.161: Orders: each Sub Order has its own Received Date and a Received Qty per material (partial receive, e.g. 300 of 400, shows 100 pending). The old order-level Received Date still marks every pending sub order as received.
   V1.0.160: Re-order option also appears for every extra item (Sub Order) added inside an order: type the Sub Order and a "Fill details from earlier order" button shows up.
   V1.0.159: Version update (no other change).
@@ -15182,12 +15198,12 @@ body:not(.tb-edit) #taeFab,body:not(.tb-edit) #taeSay{display:none!important}
     var row = btn.closest('.split-row'); if (!row) return;
     var main = mainOf(row), name = (main.querySelector('.split-name') || {}).value || '';
     if (!name.trim()) return toast('Write the Carpenter name first');
-    var pNames = getSplitsFromDOM('polish').map(function (s) { return s.name; }).filter(Boolean), link = (main.querySelector('.split-link') || {}).value || '';
-    var opts = pNames.map(function (n) { return '<option value="' + esc(n) + '"' + (n === link ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+    var ms = main.querySelector('.split-link'), mo = ms && ms.selectedOptions[0], md = mo ? mo.dataset.mode || '' : '', link = md === 'production' ? '' : ((ms || {}).value || '');
+    var opts = carpOpts(polPairs(), link, md).replace('<option value="">Any/None</option>', '');
     var html = '<div class="split-row split-sub" data-stage="carpenter" style="margin-left:12px;padding-left:10px;border-left:3px solid var(--blue,#4aa3ff)">' +
       '<input type="hidden" class="split-name" value="' + esc(name) + '"><input type="hidden" class="split-supplier" value=""><input type="hidden" class="split-qty" value="">' +
       '<div class="small sub-title" style="grid-column:1/-1;font-weight:800">More pcs · ' + esc(name) + '</div>' +
-      '<div class="field" style="grid-column:1/-1"><label>From Polish</label><select class="split-link"><option value="">Any/None</option>' + opts + '</select></div>' +
+      '<div class="field" style="grid-column:1/-1"><label>Balance From</label><select class="split-link"><option value="">Any/None</option>' + opts + '</select></div>' +
       '<div class="field"><label>Quantity</label><input type="number" class="split-done" min="0" step="any" placeholder="Done" oninput="updateSplitSummary(\'carpenter\');qcChanged()"></div>' +
       '<div class="field"><label>Date</label><input type="date" class="split-date" value="' + todayStr() + '"></div>' +
       '<button type="button" class="btn smallbtn danger" style="height:42px;justify-self:end;padding:0 18px" onclick="this.closest(\'.split-row\').remove();updateSplitSummary(\'carpenter\');qcChanged()">×</button></div>';
@@ -15843,19 +15859,24 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
       rows.forEach(function(r){pol.push({n:N((r.querySelector('.split-name')||{}).value),l:N((r.querySelector('select.split-link')||{}).value),d:Number((r.querySelector('.split-done')||{}).value||0)});});
       var crows=[].slice.call(document.querySelectorAll('#splits-carpenter .split-row')).map(function(r){
         var sel=r.querySelector('select.split-link'), o=sel&&sel.selectedOptions[0];
-        return {sel:sel,k:N(sel&&sel.value),src:o?N(o.dataset.src):'',done:Number((r.querySelector('.split-done')||{}).value||0)};
+        return {sel:sel,k:N(sel&&sel.value),m:o?(o.dataset.mode||''):'',done:Number((r.querySelector('.split-done')||{}).value||0)};
       });
       crows.forEach(function(me){
         if(!me.sel)return;
         [].slice.call(me.sel.options).forEach(function(o){
           if(!o.value)return;
-          var k=N(o.value), src=N(o.dataset.src);
-          var have=0; pol.forEach(function(x){ if(x.n===k&&x.l===src)have+=x.d; });
-          var used=0; crows.forEach(function(x){ if(x!==me&&x.k===k&&x.src===src)used+=x.done; });
-          var left=Math.round((have-used)*1000)/1000;
-          var t=o.value+(src?' (from '+o.dataset.src+')':'')+' \u00b7 '+left+' left';
+          var md=o.dataset.mode||'', k=N(o.value), t, left=null;
+          if(md==='production'){ t='Direct from Production (no Sanding / Polish)'; }
+          else{
+            var have=0, used=0;
+            if(md==='sanding'){ have=sand[k]||0; pol.forEach(function(x){ if(x.l===k)have-=x.d; }); }
+            else { pol.forEach(function(x){ if(x.n===k)have+=x.d; }); }
+            crows.forEach(function(x){ if(x!==me&&x.k===k&&x.m===md)used+=x.done; });
+            left=Math.round((have-used)*1000)/1000;
+            t=(md==='sanding'?'Direct from Sanding \u00b7 ':'')+o.value+' \u00b7 '+left+' left';
+          }
           if(o.textContent!==t)o.textContent=t;
-          o.disabled=(left<=0&&!o.selected);
+          o.disabled=(left!==null&&left<=0&&!o.selected);
         });
       });
     }catch(e){}
@@ -15938,7 +15959,7 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
       var st = s[0], arr = c[st + 'Splits'] = c[st + 'Splits'] || [];
       (rows[st] || []).forEach(function (r) {
         var ex = arr.find(function (x) {
-          return nz(x.name) === nz(r.name) && nz(x.link) === nz(r.link) && nz(x.linkSrc) === nz(r.linkSrc) &&
+          return nz(x.name) === nz(r.name) && nz(x.link) === nz(r.link) && nz(x.srcMode) === nz(r.srcMode) &&
             (st !== 'carpenter' || (String(x.date || '') === String(r.date || '') && nz(x.supplier) === nz(r.supplier)));
         });
         if (ex) { ex.qty = r3(num(ex.qty) + num(r.qty)); ex.done = r3(num(ex.done) + num(r.done)); }
@@ -15956,15 +15977,15 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
       var have = sum(sand.filter(function (s) { return nz(s.name) === k; }), 'done');
       if (g[k] > have + EPS) pol.forEach(function (r) { if (nz(r.link) === k) r.link = ''; });
     });
-    var c = {}; carp.forEach(function (r) { if (r.link) { var k = nz(r.link) + '|' + nz(r.linkSrc); c[k] = (c[k] || 0) + num(r.done); } });
+    var c = {}; carp.forEach(function (r) { if (r.link && !r.srcMode) { var k = nz(r.link) + '|' + nz(r.linkSrc); c[k] = (c[k] || 0) + num(r.done); } });
     Object.keys(c).forEach(function (k) {
       var p = k.split('|'), have = sum(pol.filter(function (s) { return nz(s.name) === p[0] && (!p[1] || nz(s.link) === p[1]); }), 'done');
-      if (c[k] > have + EPS) carp.forEach(function (r) { if (nz(r.link) + '|' + nz(r.linkSrc) === k) { r.link = ''; r.linkSrc = ''; } });
+      if (c[k] > have + EPS) carp.forEach(function (r) { if (!r.srcMode && nz(r.link) + '|' + nz(r.linkSrc) === k) { r.link = ''; r.linkSrc = ''; } });
     });
-    var h = {}; carp.forEach(function (r) { if (r.link) h[nz(r.link)] = (h[nz(r.link)] || 0) + num(r.done); });
+    var h = {}; carp.forEach(function (r) { if (r.link && !r.srcMode) h[nz(r.link)] = (h[nz(r.link)] || 0) + num(r.done); });
     Object.keys(h).forEach(function (k) {
       var have = sum(pol.filter(function (s) { return nz(s.name) === k; }), 'done');
-      if (h[k] > have + EPS) carp.forEach(function (r) { if (nz(r.link) === k) { r.link = ''; r.linkSrc = ''; } });
+      if (h[k] > have + EPS) carp.forEach(function (r) { if (!r.srcMode && nz(r.link) === k) { r.link = ''; r.linkSrc = ''; } });
     });
   }
   function refresh(x) {
