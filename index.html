@@ -1806,7 +1806,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.179';
+const APP_VER = 'V1.0.180';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -11401,6 +11401,7 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.180: Dropdown picker and dialogs now open on top of everything with a close (X) button; tap or slide on the dark area, or slide the sheet down, to close. Lighter and faster.
   V1.0.179: All Delete / Remove / Restore confirmations and the rename / password boxes now use the app's own themed dialog (OK / Cancel) instead of the system box.
   V1.0.178: All dropdown lists now open in the app's own themed picker (bottom sheet on phones, popover on tablet / desktop, with search on long lists) instead of the system popup. System alert boxes are replaced by a themed notice.
   V1.0.177: Carpenter balance now counts Polish only (no Sanding source in the list). New options in the carpenter row: Direct from Sanding and Direct from Production. They are used only when selected and show in the carpenter report.
@@ -16484,38 +16485,44 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
 })();
 </script>
 <style id="axPickCss">
-#axPick,#axPick *{box-sizing:border-box}
-#axPick{position:fixed;inset:0;z-index:2147483600;font-family:inherit;-webkit-tap-highlight-color:transparent}
-#axPick .apBk{position:absolute;inset:0;background:rgba(0,0,0,.5);animation:apFade .15s ease-out}
-#axPick .apBox{position:absolute;display:flex;flex-direction:column;background:var(--bg2,#1e293b);color:var(--text,#f8fafc);border:1px solid var(--line,rgba(255,255,255,.15));box-shadow:0 18px 50px rgba(0,0,0,.5);overflow:hidden}
-#axPick.sheet .apBox{left:50%;bottom:0;width:min(560px,100%);max-height:72vh;max-height:72dvh;border-radius:20px 20px 0 0;border-bottom:0;transform:translateX(-50%);animation:apUp .2s ease-out;padding-bottom:env(safe-area-inset-bottom,0px)}
-#axPick.pop .apBox{border-radius:14px;animation:apFade .12s ease-out}
-#axPick .apGrip{width:42px;height:4px;border-radius:4px;background:var(--muted,#94a3b8);opacity:.5;margin:8px auto 2px;flex:none}
-#axPick.pop .apGrip{display:none}
-#axPick .apHd{padding:8px 16px 8px;font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#94a3b8);flex:none}
-#axPick.pop .apHd{display:none}
-#axPick .apSr{margin:4px 12px 8px;flex:none}
-#axPick .apSr input{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.15));background:rgba(128,128,128,.12);color:inherit;font:inherit;font-size:16px;outline:0}
-#axPick .apList{overflow-y:auto;overscroll-behavior:contain;padding:4px 6px 8px;-webkit-overflow-scrolling:touch}
-#axPick .apOp{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px 12px;min-height:46px;border-radius:12px;font-size:16px;line-height:1.3;cursor:pointer;word-break:break-word}
-#axPick.pop .apOp{min-height:38px;padding:8px 12px;font-size:14.5px}
-#axPick .apOp:hover,#axPick .apOp.hi{background:rgba(128,128,128,.18)}
-#axPick .apOp.on{font-weight:800;background:rgba(128,128,128,.14)}
-#axPick .apOp.on::after{content:"\2713";font-weight:900;flex:none}
-#axPick .apOp.dis{opacity:.38;cursor:not-allowed}
-#axPick .apOp.dis:hover{background:none}
-#axPick .apGr{padding:10px 12px 4px;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#94a3b8)}
-#axPick .apNo{padding:18px;text-align:center;color:var(--muted,#94a3b8);font-size:14px}
-#axAlert{position:fixed;inset:0;z-index:2147483601;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.55);animation:apFade .15s ease-out}
-#axAlert .aaBox{width:min(420px,100%);max-height:82vh;display:flex;flex-direction:column;background:var(--bg2,#1e293b);color:var(--text,#f8fafc);border:1px solid var(--line,rgba(255,255,255,.15));border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.5);padding:18px}
-#axAlert .aaMsg{overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.5;margin-bottom:16px}
+dialog#axPick,dialog#axAlert{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;color:inherit;overflow:hidden;font-family:inherit;-webkit-tap-highlight-color:transparent}
+dialog#axPick::backdrop,dialog#axAlert::backdrop{background:transparent}
+#axPick,#axPick *,#axAlert,#axAlert *{box-sizing:border-box}
+#axPick{z-index:2147483600}
+#axPick .xpBk{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+#axPick .xpBox{position:absolute;display:flex;flex-direction:column;background:var(--bg2,#1e293b);color:var(--text,#f8fafc);border:1px solid var(--line,rgba(255,255,255,.15));overflow:hidden;outline:0}
+#axPick.sheet .xpBox{left:50%;bottom:0;width:min(560px,100%);max-height:72vh;max-height:72dvh;border-radius:20px 20px 0 0;border-bottom:0;transform:translateX(-50%);padding-bottom:env(safe-area-inset-bottom,0px);animation:apUp .16s ease-out}
+#axPick.pop .xpBox{border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+#axPick .xpGrip{width:42px;height:4px;border-radius:4px;background:var(--muted,#94a3b8);opacity:.5;margin:8px auto 0;flex:none;touch-action:none}
+#axPick.pop .xpGrip{display:none}
+#axPick .xpHd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px 4px 16px;flex:none;touch-action:none}
+#axPick .xpTt{font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#94a3b8);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#axPick .xpX,#axAlert .aaX{flex:none;width:40px;height:40px;border-radius:50%;border:0;background:rgba(128,128,128,.2);color:inherit;font-size:18px;line-height:1;display:grid;place-items:center;cursor:pointer;padding:0}
+#axPick.pop .xpHd{padding:4px 6px 0 14px}
+#axPick.pop .xpX{width:30px;height:30px;font-size:15px}
+#axPick .xpSr{margin:4px 12px 8px;flex:none}
+#axPick .xpSr input{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.15));background:rgba(128,128,128,.12);color:inherit;font:inherit;font-size:16px;outline:0}
+#axPick .xpList{overflow-y:auto;overscroll-behavior:contain;padding:2px 6px 8px;-webkit-overflow-scrolling:touch}
+#axPick .xpOp{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:12px 12px;min-height:46px;border-radius:12px;font-size:16px;line-height:1.3;cursor:pointer;word-break:break-word}
+#axPick.pop .xpOp{min-height:36px;padding:7px 12px;font-size:14.5px}
+#axPick .xpOp:hover,#axPick .xpOp.hi{background:rgba(128,128,128,.18)}
+#axPick .xpOp.on{font-weight:800;background:rgba(128,128,128,.14)}
+#axPick .xpOp.on::after{content:"\2713";font-weight:900;flex:none}
+#axPick .xpOp.dis{opacity:.38;cursor:not-allowed}
+#axPick .xpOp.dis:hover{background:none}
+#axPick .xpGr{padding:10px 12px 4px;font-size:11.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted,#94a3b8)}
+#axPick .xpNo{padding:18px;text-align:center;color:var(--muted,#94a3b8);font-size:14px}
+dialog#axAlert{z-index:2147483601;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.55)}
+dialog#axAlert:not([open]){display:none}
+#axAlert .aaBox{position:relative;width:min(420px,100%);max-height:82vh;display:flex;flex-direction:column;background:var(--bg2,#1e293b);color:var(--text,#f8fafc);border:1px solid var(--line,rgba(255,255,255,.15));border-radius:18px;box-shadow:0 12px 32px rgba(0,0,0,.45);padding:18px}
+#axAlert .aaX{position:absolute;top:8px;right:8px;width:34px;height:34px;font-size:16px}
+#axAlert .aaMsg{overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.5;margin:0 30px 16px 0}
 #axAlert .aaRow{display:flex;justify-content:flex-end;gap:10px}
 #axAlert .aaIn{width:100%;margin:0 0 16px;padding:12px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.2));background:rgba(128,128,128,.14);color:inherit;font:inherit;font-size:16px;outline:0}
 #axAlert .aaNo{background:transparent}
 #axAlert .aaBtn{align-self:flex-end;min-width:96px;min-height:44px;padding:0 22px;border-radius:12px;border:1px solid var(--line,rgba(255,255,255,.2));background:rgba(128,128,128,.2);color:inherit;font:inherit;font-weight:800;cursor:pointer}
-@keyframes apFade{from{opacity:0}to{opacity:1}}
-@keyframes apUp{from{transform:translate(-50%,40px);opacity:.4}to{transform:translate(-50%,0);opacity:1}}
-@media (prefers-reduced-motion:reduce){#axPick *,#axAlert{animation:none!important}}
+@keyframes apUp{from{transform:translate(-50%,30px)}to{transform:translate(-50%,0)}}
+@media (prefers-reduced-motion:reduce){#axPick *{animation:none!important}}
 </style>
 <script id="axPickJs">
 (function () {
@@ -16523,114 +16530,121 @@ html body .top .actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%;m
   var cur = null;
   function skip(s) { return !s || s.tagName !== 'SELECT' || s.disabled || s.multiple || s.size > 1 || s.hasAttribute('data-native') || (s.closest && s.closest('#axPick')); }
   function labelOf(s) {
-    try {
-      var f = s.closest('.field'), l = f && f.querySelector('label');
-      if (l) return (l.firstElementChild && l.childNodes.length > 1 ? l.textContent : l.textContent).trim().replace(/\s+/g, ' ');
-      return (s.getAttribute('aria-label') || s.title || '').trim();
-    } catch (e) { return ''; }
+    try { var f = s.closest('.field'), l = f && f.querySelector('label'); if (l) return l.textContent.trim().replace(/\s+/g, ' '); return (s.getAttribute('aria-label') || s.title || '').trim(); } catch (e) { return ''; }
   }
-  function close() { if (!cur) return; var c = cur; cur = null; c.el.remove(); document.removeEventListener('keydown', c.kd, true); window.removeEventListener('resize', c.rz); document.removeEventListener('scroll', c.sc, true); }
+  function top(d) { try { d.showModal(); } catch (e) { d.setAttribute('open', ''); } }
+  /* a tap OR a slide on the dark area closes; touchend is cancelled so the tap never reaches the page underneath */
+  function outsideClose(el, fn) {
+    var sx = 0, sy = 0, mv = false, t = false;
+    el.addEventListener('touchstart', function (e) { t = true; mv = false; var p = e.touches[0]; sx = p.clientX; sy = p.clientY; }, { passive: true });
+    el.addEventListener('touchmove', function (e) { var p = e.touches[0]; if (Math.abs(p.clientX - sx) > 10 || Math.abs(p.clientY - sy) > 10) mv = true; }, { passive: true });
+    el.addEventListener('touchend', function (e) { if (e.target !== el) return; if (e.cancelable) e.preventDefault(); fn(); }, { passive: false });
+    el.addEventListener('click', function (e) { if (e.target === el) fn(); });
+  }
+  function close() {
+    if (!cur) return; var c = cur; cur = null;
+    document.removeEventListener('keydown', c.kd, true); window.removeEventListener('resize', c.rz); window.removeEventListener('popstate', c.rz); document.removeEventListener('scroll', c.sc, true);
+    c.el.remove();
+  }
   function open(sel) {
     close();
-    var opts = [].slice.call(sel.children), items = [], idx = 0;
-    opts.forEach(function (n) {
+    var items = [];
+    [].slice.call(sel.children).forEach(function (n) {
       if (n.tagName === 'OPTGROUP') { items.push({ g: n.label }); [].slice.call(n.children).forEach(function (o) { items.push({ o: o, i: o.index }); }); }
       else if (n.tagName === 'OPTION') items.push({ o: n, i: n.index });
     });
-    var many = items.filter(function (x) { return x.o; }).length > 9;
+    var many = items.filter(function (x) { return x.o; }).length > 9, idx = 0;
     var wide = window.matchMedia('(min-width:700px)').matches;
-    var el = document.createElement('div'); el.id = 'axPick'; el.className = wide ? 'pop' : 'sheet';
-    el.innerHTML = '<div class="apBk"></div><div class="apBox" role="listbox"><div class="apGrip"></div>' + (labelOf(sel) ? '<div class="apHd"></div>' : '') + (many ? '<div class="apSr"><input type="search" placeholder="Search" autocomplete="off"></div>' : '') + '<div class="apList"></div></div>';
-    var box = el.querySelector('.apBox'), list = el.querySelector('.apList'), hd = el.querySelector('.apHd'), inp = el.querySelector('input');
-    if (hd) hd.textContent = labelOf(sel);
+    var el = document.createElement('dialog'); el.id = 'axPick'; el.className = wide ? 'pop' : 'sheet';
+    el.innerHTML = '<div class="xpBk"></div><div class="xpBox" role="listbox" tabindex="-1" autofocus><div class="xpGrip"></div><div class="xpHd"><span class="xpTt"></span><button type="button" class="xpX" aria-label="Close">\u2715</button></div>' + (many ? '<div class="xpSr"><input type="search" placeholder="Search" autocomplete="off"></div>' : '') + '<div class="xpList"></div></div>';
+    var box = el.querySelector('.xpBox'), list = el.querySelector('.xpList'), inp = el.querySelector('input');
+    el.querySelector('.xpTt').textContent = labelOf(sel);
     var rows = [];
     function draw(q) {
-      list.innerHTML = ''; rows = []; q = (q || '').toLowerCase();
+      var fr = document.createDocumentFragment(); rows = []; q = (q || '').toLowerCase();
       items.forEach(function (x) {
-        if (x.g != null) { var g = document.createElement('div'); g.className = 'apGr'; g.textContent = x.g; g.dataset.g = '1'; list.appendChild(g); return; }
+        if (x.g != null) { var g = document.createElement('div'); g.className = 'xpGr'; g.textContent = x.g; fr.appendChild(g); return; }
         var t = x.o.textContent; if (q && t.toLowerCase().indexOf(q) < 0) return;
-        var d = document.createElement('div'); d.className = 'apOp' + (x.i === sel.selectedIndex ? ' on' : '') + (x.o.disabled ? ' dis' : ''); d.setAttribute('role', 'option');
+        var d = document.createElement('div'); d.className = 'xpOp' + (x.i === sel.selectedIndex ? ' on' : '') + (x.o.disabled ? ' dis' : ''); d.setAttribute('role', 'option');
         var sp = document.createElement('span'); sp.textContent = t || '\u00a0'; d.appendChild(sp); d.dataset.i = x.i;
-        d.addEventListener('click', function (e) { e.stopPropagation(); if (x.o.disabled) return; pick(x.i); });
-        list.appendChild(d); if (!x.o.disabled) rows.push(d);
+        fr.appendChild(d); if (!x.o.disabled) rows.push(d);
       });
-      if (!list.firstChild) list.innerHTML = '<div class="apNo">No match</div>';
+      list.textContent = ''; list.appendChild(fr);
+      if (!list.firstChild) list.innerHTML = '<div class="xpNo">No match</div>';
     }
     function pick(i) { var changed = sel.selectedIndex !== i; sel.selectedIndex = i; close(); if (changed) { sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); } }
     function hi(n) { rows.forEach(function (r) { r.classList.remove('hi'); }); if (rows[n]) { rows[n].classList.add('hi'); rows[n].scrollIntoView({ block: 'nearest' }); } idx = n; }
     draw('');
-    document.body.appendChild(el);
-    // position
+    /* one delegated handler; a finger that scrolls the list does not pick */
+    var ty = 0, tm = false;
+    list.addEventListener('touchstart', function (e) { ty = e.touches[0].clientY; tm = false; }, { passive: true });
+    list.addEventListener('touchmove', function (e) { if (Math.abs(e.touches[0].clientY - ty) > 8) tm = true; }, { passive: true });
+    list.addEventListener('click', function (e) { var d = e.target.closest('.xpOp'); if (!d || d.classList.contains('dis') || tm) return; pick(+d.dataset.i); });
+    document.body.appendChild(el); top(el);
     if (wide) {
       var r = sel.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight, w = Math.max(r.width, 240);
       var left = Math.min(Math.max(8, r.left), vw - w - 8), below = vh - r.bottom - 10, above = r.top - 10;
       box.style.width = w + 'px'; box.style.left = left + 'px';
-      var mh = Math.min(380, Math.max(below, above));
-      if (below >= Math.min(260, mh) || below >= above) { box.style.top = (r.bottom + 4) + 'px'; box.style.maxHeight = Math.min(380, below) + 'px'; }
+      if (below >= 260 || below >= above) { box.style.top = (r.bottom + 4) + 'px'; box.style.maxHeight = Math.min(380, below) + 'px'; }
       else { box.style.bottom = (vh - r.top + 4) + 'px'; box.style.maxHeight = Math.min(380, above) + 'px'; }
     }
-    var on = list.querySelector('.apOp.on'); if (on) on.scrollIntoView({ block: 'center' });
+    var on = list.querySelector('.xpOp.on'); if (on) on.scrollIntoView({ block: 'center' });
     var si = rows.indexOf(on); hi(si < 0 ? 0 : si);
-    el.querySelector('.apBk').addEventListener('click', close);
-    if (inp) { inp.addEventListener('input', function () { draw(inp.value); hi(0); }); if (wide) setTimeout(function () { inp.focus(); }, 30); }
+    el.querySelector('.xpX').addEventListener('click', close);
+    outsideClose(el.querySelector('.xpBk'), close);
+    /* slide the sheet down (from the handle, the title, or the top of the list) to close it */
+    if (!wide) {
+      var y0 = 0, dy = 0, act = false;
+      var st = function (e) { var inList = list.contains(e.target); if (inList && list.scrollTop > 0) { act = false; return; } act = true; y0 = e.touches[0].clientY; dy = 0; };
+      var mvf = function (e) { if (!act) return; dy = e.touches[0].clientY - y0; if (dy > 0) box.style.transform = 'translate(-50%,' + dy + 'px)'; else { dy = 0; box.style.transform = ''; } };
+      var en = function () { if (!act) return; act = false; if (dy > 70) close(); else box.style.transform = ''; };
+      box.addEventListener('touchstart', st, { passive: true }); box.addEventListener('touchmove', mvf, { passive: true }); box.addEventListener('touchend', en, { passive: true }); box.addEventListener('touchcancel', en, { passive: true });
+    }
+    if (inp) { inp.addEventListener('input', function () { draw(inp.value); hi(0); }); if (wide) setTimeout(function () { try { inp.focus(); } catch (e) { } }, 30); }
     var kd = function (e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); hi(Math.min(rows.length - 1, idx + 1)); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); hi(Math.max(0, idx - 1)); }
-      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (rows[idx]) pick(+rows[idx].dataset.i); }
+      else if (e.key === 'Enter' && !(e.target && e.target.closest && e.target.closest('.xpX'))) { e.preventDefault(); e.stopPropagation(); if (rows[idx]) pick(+rows[idx].dataset.i); }
     };
+    el.addEventListener('cancel', function (e) { e.preventDefault(); close(); });
     document.addEventListener('keydown', kd, true);
     var rz = function () { close(); }, sc = function (e) { if (wide && !box.contains(e.target)) close(); };
-    window.addEventListener('resize', rz); document.addEventListener('scroll', sc, true);
+    window.addEventListener('resize', rz); window.addEventListener('popstate', rz); if (wide) document.addEventListener('scroll', sc, true);
     cur = { el: el, kd: kd, rz: rz, sc: sc };
   }
   function hit(e) { var s = e.target && e.target.closest ? e.target.closest('select') : null; return skip(s) ? null : s; }
   document.addEventListener('mousedown', function (e) { if (hit(e)) e.preventDefault(); }, true);
   document.addEventListener('click', function (e) { var s = hit(e); if (!s) return; e.preventDefault(); e.stopPropagation(); open(s); }, true);
   document.addEventListener('keydown', function (e) {
-    if (cur) return;
-    var s = e.target; if (skip(s)) return;
+    if (cur) return; var s = e.target; if (skip(s)) return;
     if (e.key === ' ' || e.key === 'F4' || (e.altKey && e.key === 'ArrowDown')) { e.preventDefault(); open(s); }
   }, true);
 
-  /* themed confirm / prompt (return a Promise). One dialog at a time: a second call while one is open answers "cancel". */
+  /* themed alert / confirm / prompt (Promise based). One at a time: a second call while one is open answers "cancel". */
   function dlg(msg, kind, def) {
     return new Promise(function (res) {
+      var alertOnly = kind === 'a';
       if (document.getElementById('axDlg')) return res(kind === 'p' ? null : false);
-      var o = document.createElement('div'); o.id = 'axAlert'; o.className = 'axDlgBk';
-      o.innerHTML = '<div class="aaBox" id="axDlg" role="dialog"><div class="aaMsg"></div>' + (kind === 'p' ? '<input class="aaIn" type="text" autocomplete="off">' : '') + '<div class="aaRow"><button type="button" class="aaBtn aaNo">Cancel</button><button type="button" class="aaBtn aaOk">OK</button></div></div>';
+      var o = document.createElement('dialog'); o.id = 'axAlert';
+      o.innerHTML = '<div class="aaBox" id="axDlg" role="dialog"><button type="button" class="aaX" aria-label="Close">\u2715</button><div class="aaMsg"></div>' + (kind === 'p' ? '<input class="aaIn" type="text" autocomplete="off">' : '') + '<div class="aaRow">' + (alertOnly ? '' : '<button type="button" class="aaBtn aaNo">Cancel</button>') + '<button type="button" class="aaBtn aaOk">OK</button></div></div>';
       o.querySelector('.aaMsg').textContent = String(msg == null ? '' : msg);
       var inp = o.querySelector('.aaIn'); if (inp) inp.value = def == null ? '' : String(def);
-      var fin = function (v) { if (!o.parentNode) return; document.removeEventListener('keydown', kk, true); window.removeEventListener('popstate', pp); o.remove(); res(v); };
-      var ok = function () { fin(kind === 'p' ? inp.value : true); }, no = function () { fin(kind === 'p' ? null : false); };
-      var kk = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); no(); } else if (e.key === 'Enter' && !(e.target && e.target.classList && e.target.classList.contains('aaNo'))) { e.preventDefault(); e.stopPropagation(); ok(); } };
-      var pp = function () { no(); };
-      o.querySelector('.aaOk').addEventListener('click', ok); o.querySelector('.aaNo').addEventListener('click', no);
-      o.addEventListener('click', function (e) { if (e.target === o) no(); });
-      document.addEventListener('keydown', kk, true); window.addEventListener('popstate', pp);
-      document.body.appendChild(o);
+      var fin = function (v) { if (!o.parentNode) return; document.removeEventListener('keydown', kk, true); window.removeEventListener('popstate', no); o.remove(); res(v); };
+      var ok = function () { fin(kind === 'p' ? inp.value : true); }, no = function () { fin(kind === 'p' ? null : (alertOnly ? true : false)); };
+      var kk = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); no(); } else if (e.key === 'Enter' && !(e.target && e.target.closest && e.target.closest('.aaNo,.aaX'))) { e.preventDefault(); e.stopPropagation(); ok(); } };
+      o.querySelector('.aaOk').addEventListener('click', ok); var nb = o.querySelector('.aaNo'); if (nb) nb.addEventListener('click', no); o.querySelector('.aaX').addEventListener('click', no);
+      outsideClose(o, no);
+      o.addEventListener('cancel', function (e) { e.preventDefault(); no(); });
+      document.addEventListener('keydown', kk, true); window.addEventListener('popstate', no);
+      document.body.appendChild(o); top(o);
       if (inp) { inp.focus(); inp.select(); } else o.querySelector('.aaOk').focus();
     });
   }
   window.axConfirm = function (msg) { return dlg(msg, 'c'); };
   window.axPrompt = function (msg, def) { return dlg(msg, 'p', def); };
-
-  /* themed notice instead of the system alert box */
-  var nativeAlert = window.alert;
-  window.__nativeAlert = nativeAlert;
-  window.alert = function (msg) {
-    try {
-      var o = document.createElement('div'); o.id = 'axAlert';
-      o.innerHTML = '<div class="aaBox" role="alertdialog"><div class="aaMsg"></div><button type="button" class="aaBtn">OK</button></div>';
-      o.querySelector('.aaMsg').textContent = String(msg == null ? '' : msg);
-      var done = function () { document.removeEventListener('keydown', kk, true); o.remove(); };
-      var kk = function (e) { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(); } };
-      o.querySelector('.aaBtn').addEventListener('click', done);
-      o.addEventListener('click', function (e) { if (e.target === o) done(); });
-      document.addEventListener('keydown', kk, true);
-      document.body.appendChild(o); o.querySelector('.aaBtn').focus();
-    } catch (e) { nativeAlert.call(window, msg); }
-  };
+  var nativeAlert = window.alert; window.__nativeAlert = nativeAlert;
+  window.alert = function (msg) { try { dlg(msg, 'a'); } catch (e) { nativeAlert.call(window, msg); } };
 })();
 </script>
 </body>
