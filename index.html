@@ -1807,7 +1807,7 @@ async function loadDB() {
 }
 function scheduleFlush() { clearTimeout(flushTimer); flushTimer = setTimeout(flushNow, 400); mirrorSoon(); }
 
-const APP_VER = 'V1.0.186';
+const APP_VER = 'V1.0.190';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const mir = { work: new Map(), orders: new Map(), repairs: new Map(), gone: { work: new Set(), orders: new Set(), repairs: new Set() }, meta: false };
 function mirClear() { ['work', 'orders', 'repairs'].forEach(s => { mir[s].clear(); mir.gone[s].clear(); }); mir.meta = false; }
@@ -3824,7 +3824,7 @@ function oldTaeDetailPage() {
     const list = A.orders.filter(o => String(o.orderNo || '—').trim() === t).sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
     const S = list.map(orderStatus), ids = '[' + list.map(o => `'${o.id}'`).join(',') + ']';
     return oldBanner() + card('' + esc(t), back + `<div class="kpis">${kp('ORDERS', list.length)}${kp('TOTAL PCS', S.reduce((a, s) => a + s.total, 0))}${kp('DAMAGED', S.reduce((a, s) => a + s.dmg, 0), 'var(--red)')}${kp('RECEIVED', S.filter(s => s.rec).length + '/' + list.length, 'var(--green2)')}</div>
-      <div class="actions" style="margin-bottom:12px"><button class="btn blue smallbtn" onclick="printOrders(${ids})">PDF · All</button><button class="btn blue smallbtn" onclick="showOrderPNG(${ids})">PNG · All</button></div>` + (list.map(orderCard).join('') || '<div class="empty">No orders.</div>'));
+      <div class="actions" style="margin-bottom:12px"><button class="btn blue smallbtn" onclick="printOrders(${ids})">PDF · All</button><button class="btn blue smallbtn" onclick="showOrderPNG(${ids})">PNG · All</button><button class="btn amber smallbtn" onclick="showPendingSlip(${ids})">Pending · All</button></div>` + (list.map(orderCard).join('') || '<div class="empty">No orders.</div>'));
   }
   const list = A.work.filter(x => String(x.orderNo || '—').trim() === t).sort((a, b) => String(a.subOrder || '').localeCompare(String(b.subOrder || ''), undefined, { numeric: true }));
   const S = list.map(statusOf);
@@ -4793,7 +4793,7 @@ function orderViewPage() {
       <div class="qchips"><span class="pill ${s.rec ? '' : 'amber'}">${s.rec ? '✓ RECEIVED' : '● PENDING'}</span>${s.late ? `<span class="pill red">Late ${s.daysLate}d</span>` : ''}${s.dmg ? `<span class="pill amber">Damage ${s.dmg}</span>` : ''}${x.reorderOf ? '<span class="pill blue">Re-order</span>' : ''}</div>
       <h2 style="margin:10px 0 2px;font-size:22px">${hl(x.supplier || 'Supplier')}</h2><div style="font-weight:700">${hl(x.orderNo || '—')}</div><div class="small muted">Buyer: ${esc(x.buyer || '—')}</div></div></div>
     <div class="kpis">${kp('LINES', s.n)}${kp('TOTAL PCS', s.total)}${kp('DAMAGED', s.dmg, s.dmg ? 'var(--red)' : '')}${kp('RECEIVED', s.rec ? 'Yes' : 'No', s.rec ? 'var(--green2)' : 'var(--amber)')}</div>
-    <div class="actions">${!isEmployeeMode ? `<button class="btn primary smallbtn" onclick="editOrder('${x.id}')">✎ Edit</button>${!s.rec ? `<button class="btn smallbtn" onclick="receiveOrder('${x.id}')">✓ Mark Received</button>` : ''}${s.dmg ? `<button class="btn amber smallbtn" onclick="replaceDamage('${x.id}')">↻ Re-order Damage</button>` : ''}` : ''}<button class="btn blue smallbtn" onclick="printOrders(['${x.id}'])">PDF</button><button class="btn blue smallbtn" onclick="showOrderPNG(['${x.id}'])">Save PNG</button>${!isEmployeeMode ? `<button class="btn danger smallbtn" onclick="del('orders','${x.id}')">Delete</button>` : ''}</div>
+    <div class="actions">${!isEmployeeMode ? `<button class="btn primary smallbtn" onclick="editOrder('${x.id}')">✎ Edit</button>${!s.rec ? `<button class="btn smallbtn" onclick="receiveOrder('${x.id}')">✓ Mark Received</button>` : ''}${s.dmg ? `<button class="btn amber smallbtn" onclick="replaceDamage('${x.id}')">↻ Re-order Damage</button>` : ''}` : ''}<button class="btn blue smallbtn" onclick="printOrders(['${x.id}'])">PDF</button><button class="btn blue smallbtn" onclick="showOrderPNG(['${x.id}'])">Save PNG</button>${!s.rec ? `<button class="btn amber smallbtn" onclick="showPendingSlip(['${x.id}'])">Pending</button>` : ''}${!isEmployeeMode ? `<button class="btn danger smallbtn" onclick="del('orders','${x.id}')">Delete</button>` : ''}</div>
     <div class="dsec"><h4>Dates</h4>${row('Order Date', esc(x.orderDate || '—'))}${row('Estimated Receive', esc(x.estDate || '—'))}${row('Received', x.receivedDate ? esc(x.receivedDate) : s.part ? `<span style="color:var(--amber)">Partial · ${s.rcv} of ${s.total} pc received · ${s.pend} pending</span>` : '<span style="color:var(--amber)">Pending</span>')}</div>
     <div class="dsec"><h4>Order Lines</h4>${html || '<small class="muted">No lines.</small>'}</div>
     ${x.notes ? `<div class="dsec"><h4>Notes</h4>${esc(x.notes)}</div>` : ''}
@@ -4817,7 +4817,7 @@ function olResults() {
   if (!tae && !sup && ol.st === 'all') return `<div class="empty">Enter a TAE number or supplier name to see orders.${ol.buyer.trim() ? '<br>Buyer alone does not list orders.' : ''}</div>`;
   const list = olFiltered();
   if (!list.length) return '<div class="empty">No orders match.</div>';
-  return `<div class="actions" style="justify-content:space-between;align-items:center;margin-bottom:8px"><span class="small muted">${list.length} order(s)</span><button class="btn smallbtn blue" onclick="printOrders(olFiltered().map(o=>o.id))">PDF</button><button class="btn smallbtn blue" onclick="showOrderPNG(olFiltered().map(o=>o.id))">PNG</button></div>` + ckList('olList', list, o => orderCard(o));
+  return `<div class="actions" style="justify-content:space-between;align-items:center;margin-bottom:8px"><span class="small muted">${list.length} order(s)</span><button class="btn smallbtn blue" onclick="printOrders(olFiltered().map(o=>o.id))">PDF</button><button class="btn smallbtn blue" onclick="showOrderPNG(olFiltered().map(o=>o.id))">PNG</button><button class="btn smallbtn amber" onclick="showPendingSlip(olFiltered().map(o=>o.id))">Pending</button></div>` + ckList('olList', list, o => orderCard(o));
 }
 function olRender() { refreshTerms(); const el = document.getElementById('olList'); if (el) el.innerHTML = olResults(); }
 function orderListPage() {
@@ -4919,13 +4919,15 @@ function slipDefaults() {
   return {
     w: 1000, m: 50, ind: 30, lh: 58, bg: '#ffffff', font: 'sans', q: 4, qp: 3,
     title: { show: 1, text: '', size: 46, color: ink, b: 1, i: 0, u: 1, al: 'c', font: '' },
-    head: { show: 1, tpl: '{no}  {buyer}   {tae}', size: 42, color: ink, b: 1, i: 0, font: '' },
-    item: { show: 1, code: 'Item Code', name: 'Item Name', showName: 1, sep: '=', size: 38, color: ink, b: 0, i: 0, font: '' },
+    head: { show: 1, tpl: '{no}  {buyer}   {tae}', size: 42, color: ink, b: 1, i: 0, font: '', cNo: '', cBuyer: '', cTae: '' },
+    item: { show: 1, code: 'Item Code', name: 'Item Name', showName: 1, sep: '=', size: 38, color: ink, b: 0, i: 0, font: '', vColor: '', vB: 0 },
+    iname: { size: 38, color: ink, b: 0, i: 0, font: '', vColor: '', vB: 0 },
     row: { size: 38, color: ink, b: 0, i: 0, font: '', sep: '=', unit: 'pc' },
     note: { dmg: '#d32f2f', rem: '#d32f2f', showRem: 1, showInfo: 1 },
     bd: { on: 0, color: ink, w: 3, gap: 20, r: 0 },
     ft: { text: '', size: 28, color: '#64748b', b: 0, al: 'c' },
-    pdf: { paper: 'a4p', pn: 0 }, marks: []
+    pdf: { paper: 'a4p', pn: 0 }, marks: [],
+    pend: { heading: 'Pending Items as on {date}', label: 'Pending', showOrd: 1, showRcv: 1, onlyPend: 1, total: 1, exCol: '#475569' }
   };
 }
 function slipMerge(d, o) {
@@ -4966,35 +4968,39 @@ function slipBorder(c, cfg, W, H) {
 
 /* Draws the slip. Returns a canvas; canvas.__m holds page-break info for PDF. */
 async function renderOrderCanvas(list, cfgIn, S, opt) {
-  const cfg = slipCfg(cfgIn === undefined ? slipLoad() : cfgIn); opt = opt || {}; S = S || 4;
+  const cfg = slipCfg(cfgIn === undefined ? slipLoad() : cfgIn); opt = opt || {}; S = S || 4; const pendMode = opt.kind === 'pending';
   const W = cfg.w, M = cfg.m, X = M + cfg.ind, LH = cfg.lh, MAXW = Math.max(100, W - M - X);
   const famOf = st => (SLIP_FONTS.find(a => a[0] === (st.font || cfg.font)) || SLIP_FONTS[0])[2];
   const F = st => (st.i ? 'italic ' : '') + (st.b ? 'bold ' : '') + st.size + 'px ' + famOf(st);
-  try { await Promise.all([cfg.title, cfg.head, cfg.item, cfg.row, cfg.ft].map(st => document.fonts.load(F(st), 'Aa1=')));  await document.fonts.ready; } catch (_) {}
+  try { await Promise.all([cfg.title, cfg.head, cfg.item, cfg.iname, cfg.row, cfg.ft].map(st => document.fonts.load(F(st), 'Aa1=')));  await document.fonts.ready; } catch (_) {}
   const mc = document.createElement('canvas').getContext('2d');
   const mw = (st, t) => { mc.font = F(st); return mc.measureText(t).width; };
   const wrap = (st, txt, maxW) => { const out = []; let cur = ''; String(txt).split(' ').forEach(w => { const t = cur ? cur + ' ' + w : w; if (mw(st, t) > maxW && cur) { out.push(cur); cur = w; } else cur = t; }); if (cur) out.push(cur); return out; };
   const lineH = st => Math.max(LH, Math.round(st.size * 1.3));
   const dash = t => String(t || '').replace(/\//g, '-');
   const by = {}; list.forEach(o => { const k = (o.supplier || 'Supplier').trim(); (by[k] = by[k] || []).push(o); });
-  const ops = [], b1 = [], b2 = []; let y = M;
+  const ops = [], b1 = [], b2 = [], auto = []; let y = M;
   const put = (t, st, text, x, col, al) => { const h = lineH(st); b2.push(y); ops.push({ t, st, text, x, y: y + h, col: col || st.color, al }); y += h; };
   const lab = (l, sep, v) => (l ? l + ' ' : '') + (sep ? sep + ' ' : '') + v;
   Object.entries(by).forEach(([sup, os], si) => {
     if (si > 0) y += LH * 2;
     if (cfg.title.show) { const tl = Math.round(cfg.title.size * 1.04); b1.push(y); ops.push({ t: 'title', st: cfg.title, text: cfg.title.text || sup, y: y + tl, col: cfg.title.color }); y += tl + 36; }
+    if (pendMode && cfg.pend.heading) put('text', cfg.head, cfg.pend.heading.replace(/\{date\}/g, todayStr()), M, cfg.head.color);
     const hd = [];
     os.forEach(o => { let cur = null, code = null;
       (o.lines || []).forEach(l => {
+        if (pendMode) { const rcv = lineRcv(o, l), pd = Math.max(Number(l.qty || 0) - rcv, 0); if (cfg.pend.onlyPend && pd <= 0) return; l = Object.assign({}, l, { _rcv: rcv, _pd: pd }); }
         const sub = cleanTae(l.sub) || o.orderNo || '';
+        if (opt.skip && opt.skip.includes(sub)) return;
         if (!cur || cur.key !== sub) { cur = { key: sub, buyer: o.buyer, items: [] }; hd.push(cur); code = null; }
         if (!cur.items.length || code !== l.itemCode) { cur.items.push({ code: l.itemCode, name: l.itemName || slipItemName(l.itemCode, sub, o.orderNo), rows: [] }); code = l.itemCode; }
         cur.items[cur.items.length - 1].rows.push(l);
       }); });
-    const unit = cfg.row.unit ? ' ' + cfg.row.unit : '';
+    const unit = cfg.row.unit ? ' ' + cfg.row.unit : ''; let totPend = 0;
     const mapRows = it => it.rows.map((l, ri) => { const remDmg = /^\s*damage\s*$/i.test(l.remark || ''), dq = Number(l.damaged) || 0;
-      return { a: (it.rows.length > 1 ? '(' + roman(ri + 1) + ') ' : '') + (l.material || ''), b: l.size ? l.size + (l.unit === 'Cm' ? ' cm' : '') : '', c: l.qty + unit,
-        dm: (remDmg || dq > 0) ? (dq > 0 && dq < Number(l.qty) ? '(Damage ' + dq + ' pc)' : '(Damage)') : '', rm: cfg.note.showRem && l.remark && !remDmg ? l.remark : '' }; });
+      return { a: (it.rows.length > 1 ? '(' + roman(ri + 1) + ') ' : '') + (l.material || ''), b: l.size ? l.size + (l.unit === 'Cm' ? ' cm' : '') : '', c: pendMode ? (cfg.pend.label ? cfg.pend.label + ' ' : '') + l._pd + unit : l.qty + unit,
+        dm: pendMode ? '' : (remDmg || dq > 0) ? (dq > 0 && dq < Number(l.qty) ? '(Damage ' + dq + ' pc)' : '(Damage)') : '', rm: cfg.note.showRem && l.remark && !remDmg ? l.remark : '',
+        ex: pendMode ? [cfg.pend.showOrd ? 'Ordered ' + l.qty + unit : '', cfg.pend.showRcv ? 'Received ' + l._rcv + unit : ''].filter(Boolean).join('  ·  ') : '', pd: pendMode ? l._pd : 0 }; });
     let GW1 = 0, GW2 = 0;
     hd.forEach(h => h.items.forEach(it => mapRows(it).forEach(r => { GW1 = Math.max(GW1, mw(cfg.row, r.a)); if (r.b) GW2 = Math.max(GW2, mw(cfg.row, r.b)); })));
     GW1 = Math.min(GW1, W * 0.47); GW2 = Math.min(GW2, W * 0.33);
@@ -5005,34 +5011,43 @@ async function renderOrderCanvas(list, cfgIn, S, opt) {
     hd.forEach((h, i) => {
       b1.push(y);
       if (cfg.head.show) {
-        const txt = cfg.head.tpl.replace(/\{no\}/g, multi ? (i + 1) + '.' : '').replace(/\{buyer\}/g, h.buyer || '').replace(/\{tae\}/g, dash(h.key)).replace(/\{supplier\}/g, sup).trim();
+        let raw = ''; const rg = [];
+        cfg.head.tpl.split(/(\{no\}|\{buyer\}|\{tae\}|\{supplier\})/).forEach(seg => {
+          let v = seg, k = ''; if (seg === '{no}') { v = multi ? (i + 1) + '.' : ''; k = 'cNo'; } else if (seg === '{buyer}') { v = h.buyer || ''; k = 'cBuyer'; } else if (seg === '{tae}') { v = dash(h.key); k = 'cTae'; } else if (seg === '{supplier}') v = sup;
+          const s0 = raw.length; raw += v; if (k && cfg.head[k] && v) rg.push([s0, raw.length, cfg.head[k]]);
+        });
+        const lead = raw.length - raw.trimStart().length, txt = raw.trim();
+        rg.forEach(([s0, e0, col]) => { const s1 = Math.max(0, s0 - lead), e1 = Math.min(txt.length, e0 - lead); if (e1 > s1) auto.push({ l: txt, a: 1, s: s1, e: e1, c: col }); });
         put('text', cfg.head, txt, M);
       }
       h.items.forEach((it, ii) => {
         if (ii > 0) b1.push(y);
-        if (cfg.item.show) put('text', cfg.item, lab(cfg.item.code, cfg.item.sep, it.code || ''), X);
-        if (cfg.item.show && cfg.item.showName && it.name) wrap(cfg.item, lab(cfg.item.name, cfg.item.sep, it.name), MAXW).forEach(line => put('text', cfg.item, line, X));
+        const vmark = (st, full, val, lines) => { if (!st.vColor && !st.vB) return; const L0 = full.length - String(val).length; let off = 0; lines.forEach(line => { const s1 = Math.max(0, L0 - off), e1 = line.length; if (e1 > s1) auto.push({ l: line, a: 1, s: s1, e: e1, c: st.vColor || '', b: st.vB ? 1 : 0 }); off += line.length + 1; }); };
+        if (cfg.item.show) { const full = lab(cfg.item.code, cfg.item.sep, it.code || ''); vmark(cfg.item, full, it.code || '', [full]); put('text', cfg.item, full, X); }
+        if (cfg.item.show && cfg.item.showName && it.name) { const full = lab(cfg.item.name, cfg.item.sep, it.name), lines = wrap(cfg.iname, full, MAXW); vmark(cfg.iname, full, it.name, lines); lines.forEach(line => put('text', cfg.iname, line, X)); }
         y += 16;
         const rows = mapRows(it), hasSize = rows.some(r => r.b);
         rows.forEach(r => {
-          const p = colX(hasSize), h2 = lineH(cfg.row);
+          totPend += r.pd || 0; const p = colX(hasSize), h2 = lineH(cfg.row);
           if (colsOK) { b2.push(y); ops.push({ t: 'row', st: cfg.row, r, hasSize, sp, p, y: y + h2, col: cfg.row.color }); y += h2; }
           else { wrap(cfg.row, [r.a, r.b, r.c].filter(Boolean).join(sp ? ' ' + sp + ' ' : ' '), MAXW).forEach(line => put('text', cfg.row, line, p.x1));
             if (r.dm) put('text', cfg.row, r.dm, p.x1, cfg.note.dmg); }
           if (r.rm) wrap(cfg.row, r.rm, MAXW).forEach(line => put('text', cfg.row, line, p.x1, cfg.note.rem));
+          if (r.ex) wrap(cfg.row, r.ex, MAXW).forEach(line => put('text', cfg.row, line, p.x1, cfg.pend.exCol));
         });
         if (cfg.note.showInfo) ((it.rows[it.rows.length - 1] && it.rows[it.rows.length - 1].info) || []).forEach(t => { const red = t[0] === '!', tx = red ? t.slice(1) : t; wrap(cfg.row, tx, MAXW).forEach(line => put('text', cfg.row, line, X, red ? cfg.note.rem : cfg.row.color)); });
         y += 26;
       });
       y += 18;
     });
+    if (pendMode && cfg.pend.total) { b1.push(y); put('text', cfg.head, 'Total Pending = ' + totPend + (cfg.row.unit ? ' ' + cfg.row.unit : ''), M); y += 8; }
   });
   if (cfg.ft.text) { y += 10; b1.push(y); const al = cfg.ft.al; wrap(cfg.ft, cfg.ft.text, W - 2 * M).forEach(line => put('text', cfg.ft, line, al === 'l' ? M : al === 'r' ? W - M : W / 2, cfg.ft.color, al)); }
   const H = Math.max(y + M, 120);
   S = Math.max(0.5, Math.min(S, Math.sqrt(36e6 / (W * H)), 16000 / H));
   const cv = document.createElement('canvas'); cv.width = Math.round(W * S); cv.height = Math.ceil(H * S);
   const c = cv.getContext('2d'); c.scale(S, S); c.fillStyle = cfg.bg; c.fillRect(0, 0, W, H); c.textBaseline = 'alphabetic';
-  const cnt = {}, words = [], wordMarks = cfg.marks.filter(m => m.w), fragMarks = cfg.marks.filter(m => !m.w && m.l !== undefined);
+  const cnt = {}, words = [], wordMarks = cfg.marks.filter(m => m.w), fragMarks = auto.concat(cfg.marks.filter(m => !m.w && m.l !== undefined));
   /* draws one piece of text with the user's word marks (colour / highlight / underline / bold) and records word boxes for the editor */
   const frag = (text, x, y, st, col, al) => {
     text = String(text); if (!text) return { x0: x, w: 0 };
@@ -5041,7 +5056,7 @@ async function renderOrderCanvas(list, cfgIn, S, opt) {
     const sty = new Array(text.length).fill(null);
     const apply = (s, e, m) => { const pk = {}; if (m.c) pk.c = m.c; if (m.h) pk.h = m.h; if (m.u) pk.u = m.u > 0; if (m.b) pk.b = m.b > 0; for (let i = s; i < e; i++) sty[i] = Object.assign({}, sty[i] || {}, pk); };
     wordMarks.forEach(m => { const re = /\S+/g; let r; while ((r = re.exec(text))) if (r[0].toLowerCase() === String(m.w).toLowerCase()) apply(r.index, r.index + r[0].length, m); });
-    fragMarks.forEach(m => { if (m.l === text && (m.n || 0) === n) apply(Math.max(0, m.s), Math.min(text.length, m.e), m); });
+    fragMarks.forEach(m => { if (m.l === text && (m.a || (m.n || 0) === n)) apply(Math.max(0, m.s), Math.min(text.length, m.e), m); });
     const runs = [];
     for (let i = 0; i < text.length; i++) { const s = sty[i], k = s ? (s.c || '') + '|' + (s.h || '') + '|' + (s.u ? 1 : 0) + '|' + (s.b ? 1 : 0) : '|||', L = runs[runs.length - 1]; if (L && L.k === k) L.t += text[i]; else runs.push({ k, t: text[i], s }); }
     const xs = [x0]; let cx = x0;
@@ -5126,13 +5141,20 @@ const SLIP_UI = [
     ['head.tpl', 'Header format  ({no} {buyer} {tae} {supplier})', 'text'],
     ['head.font', 'Font', 'font2'], ['head.color', 'Colour', 'color'],
     ['head.size', 'Size', 'num', [16, 120, 1]],
+    ['head.cNo', 'Number colour (optional)', 'colorx'], ['head.cBuyer', 'Buyer colour (optional)', 'colorx'], ['head.cTae', 'TAE colour (optional)', 'colorx'],
     ['head.b', 'Bold', 'chk'], ['head.i', 'Italic', 'chk']]],
-  ['Item Lines (Code + Name)', 0, [
-    ['item.show', 'Show item lines', 'chk'], ['item.showName', 'Show item name', 'chk'],
-    ['item.code', 'Code label', 'text'], ['item.name', 'Name label', 'text'],
-    ['item.sep', 'Separator', 'text'], ['item.font', 'Font', 'font2'],
-    ['item.size', 'Size', 'num', [16, 120, 1]], ['item.color', 'Colour', 'color'],
-    ['item.b', 'Bold', 'chk'], ['item.i', 'Italic', 'chk']]],
+  ['Item Code line', 0, [
+    ['item.show', 'Show Item Code line', 'chk'], ['item.sep', 'Separator', 'text'],
+    ['item.code', 'Label text', 'text'], ['item.font', 'Font', 'font2'],
+    ['item.size', 'Size', 'num', [16, 120, 1]], ['item.color', 'Label colour', 'color'],
+    ['item.vColor', 'Value colour (optional)', 'colorx'], ['item.vB', 'Value bold', 'chk'],
+    ['item.b', 'Whole line bold', 'chk'], ['item.i', 'Italic', 'chk']]],
+  ['Item Name line', 0, [
+    ['item.showName', 'Show Item Name line', 'chk'],
+    ['item.name', 'Label text', 'text'], ['iname.font', 'Font', 'font2'],
+    ['iname.size', 'Size', 'num', [16, 120, 1]], ['iname.color', 'Label colour', 'color'],
+    ['iname.vColor', 'Value colour (optional)', 'colorx'], ['iname.vB', 'Value bold', 'chk'],
+    ['iname.b', 'Whole line bold', 'chk'], ['iname.i', 'Italic', 'chk']]],
   ['Rows (Patti / Material Lines)', 0, [
     ['row.sep', 'Separator', 'text'], ['row.unit', 'Unit text', 'text'],
     ['row.font', 'Font', 'font2'], ['row.color', 'Colour', 'color'],
@@ -5149,6 +5171,11 @@ const SLIP_UI = [
     ['ft.text', 'Footer text (empty = none)', 'text'],
     ['ft.al', 'Alignment', 'sel', [['l', 'Left'], ['c', 'Center'], ['r', 'Right']]],
     ['ft.size', 'Size', 'num', [12, 80, 1]], ['ft.color', 'Colour', 'color'], ['ft.b', 'Bold', 'chk']]],
+  ['Pending Slip Options', 1, [
+    ['pend.heading', 'Heading line  ({date} = today)', 'text'], ['pend.label', 'Pending word', 'text'],
+    ['pend.showOrd', 'Show Ordered qty', 'chk'], ['pend.showRcv', 'Show Received qty', 'chk'],
+    ['pend.onlyPend', 'Only lines still pending', 'chk'], ['pend.total', 'Show total pending', 'chk'],
+    ['pend.exCol', 'Ordered / Received line colour', 'color']], 'only-pend'],
   ['PDF Page Options', 0, [
     ['pdf.paper', 'Paper', 'sel', [['a4p', 'A4 Portrait'], ['a4l', 'A4 Landscape'], ['fit', 'Single page (fit content)']]],
     ['pdf.pn', 'Show page numbers', 'chk']], 'only-pdf']
@@ -5162,6 +5189,7 @@ function slipCtlHtml(cfg) {
     if (type === 'chk') return `<label class="sl-chk ${c}"><input type="checkbox" data-p="${p}"${v ? ' checked' : ''}> ${esc(label)}</label>`;
     if (type === 'num') return `<div class="field sl-w ${c}"><label>${esc(label)} <b class="slv">${v}</b></label><input type="range" data-p="${p}" min="${opt[0]}" max="${opt[1]}" step="${opt[2]}" value="${v}"></div>`;
     if (type === 'color') return `<div class="field ${c}"><label>${esc(label)}</label><input type="color" data-p="${p}" value="${v}"></div>`;
+    if (type === 'colorx') return `<div class="field ${c}"><label>${esc(label)} <a href="#" data-sclr="${p}" style="font-weight:700">${v ? 'clear' : 'not set'}</a></label><input type="color" data-p="${p}" value="${v || '#d32f2f'}"></div>`;
     if (type === 'text') return `<div class="field sl-w ${c}"><label>${esc(label)}</label><input type="text" data-p="${p}" value="${esc(v)}"></div>`;
     if (type === 'sel') return `<div class="field ${c}"><label>${esc(label)}</label><select data-p="${p}" data-n="${typeof opt[0][0] === 'number' ? 1 : 0}">${opt.map(o => `<option value="${o[0]}"${String(v) === String(o[0]) ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div>`;
     return `<div class="field ${c}"><label>${esc(label)}</label><select data-p="${p}">${fontOpts(v, type === 'font2')}</select></div>`;
@@ -5187,6 +5215,7 @@ const SLIP_CSS = `
 #slipStudio .sl-chk input{width:20px;height:20px}
 #slipStudio input[type=range]{width:100%;padding:0}
 #slipStudio input[type=color]{width:100%;height:42px;padding:2px;cursor:pointer}
+#slipStudio:not([data-kind=pending]) .only-pend{display:none!important}
 #slipStudio[data-fmt=png] .only-pdf,#slipStudio[data-fmt=pdf] .only-png{display:none!important}
 #slipStudio .sl-name{margin:8px 0 0}
 @media(min-width:900px){#slipStudio .sl-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}#slipStudio .sl-prev{top:0;border-bottom:0}}
@@ -5203,16 +5232,16 @@ const SLIP_CSS2 = `
 #slipStudio .sl-sws input[type=color]{width:46px;height:36px}
 #slipStudio .sl-chip{font-size:12px;font-weight:800;color:var(--muted)}
 `;
-async function openSlipStudio(ids, fmt) {
+async function openSlipStudio(ids, fmt, kind) {
   const A = getActiveDB(), list = ids.map(i => A.orders.find(o => o.id === i)).filter(Boolean);
   if (!list.length) return toast('Nothing to save.');
-  const ek = ids.map(String).join(','), glob = slipLoad(), diff = slipEntries()[ek] || {}, cp = o => JSON.parse(JSON.stringify(o));
-  window.__slip = { list, ek, global: glob, diff, scope: 'entry', cfg: slipMerge(cp(glob), cp(diff)), fmt: fmt === 'pdf' ? 'pdf' : 'png', name: orderFileName(list), sel: null, tok: 0, fit: true, m: null, mark: false, msel: null, msd: false };
+  const kd = kind === 'pending' ? 'pending' : 'slip', ek = (kd === 'pending' ? 'p:' : '') + ids.map(String).join(','), glob = slipLoad(), diff = slipEntries()[ek] || {}, cp = o => JSON.parse(JSON.stringify(o));
+  window.__slip = { list, ek, global: glob, diff, scope: 'entry', cfg: slipMerge(cp(glob), cp(diff)), kind: kd, fmt: fmt === 'pdf' ? 'pdf' : 'png', name: orderFileName(list) + (kd === 'pending' ? ' - Pending' : ''), sel: null, tok: 0, fit: true, m: null, mark: false, msel: null, msd: false, skip: [] };
   document.getElementById('pngModal')?.remove(); document.getElementById('slipStudio')?.remove();
   if (!document.getElementById('slipStudioCss')) { const s = document.createElement('style'); s.id = 'slipStudioCss'; s.textContent = SLIP_CSS + SLIP_CSS2; document.head.appendChild(s); }
   const swT = ['#d32f2f', '#1d4ed8', '#15803d', '#ea580c', '#111111'], swH = ['#fde047', '#86efac', '#f9a8d4', '#67e8f9'];
-  document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="slipStudio" data-fmt="${window.__slip.fmt}"><section class="card record-modal" style="width:min(1100px,100%)!important">
-    <div class="section-title"><h3>Order Slip Studio</h3><button class="btn smallbtn" onclick="slipClose()">✕ Close</button></div>
+  document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="slipStudio" data-fmt="${window.__slip.fmt}" data-kind="${kd}"><section class="card record-modal" style="width:min(1100px,100%)!important">
+    <div class="section-title"><h3>${kd === 'pending' ? 'Pending Slip Studio' : 'Order Slip Studio'}</h3><button class="btn smallbtn" onclick="slipClose()">✕ Close</button></div>
     <div class="sl-body">
       <div class="sl-prev">
         <div class="sl-tabs">
@@ -5229,6 +5258,7 @@ async function openSlipStudio(ids, fmt) {
         <div class="field sl-name"><label>File name</label><input type="text" id="slName" value="${esc(window.__slip.name)}"></div>
       </div>
       <div class="sl-ctl">
+        <details id="slSubD" open><summary>Sub-orders to include <span id="slSubCnt" class="small muted"></span></summary><div style="padding-bottom:12px"><div class="actions" style="margin-bottom:8px"><button class="btn smallbtn" onclick="slipSubAll(1)">Select all</button><button class="btn smallbtn" onclick="slipSubAll(0)">Select none</button></div><div id="slSubList">${slipSubHtml(list, kd)}</div></div></details>
         <div class="sl-sub" style="margin-top:2px">Apply my changes to</div>
         <div class="sl-seg"><button class="btn smallbtn" data-sc="entry" onclick="slipScope('entry')">This entry only</button><button class="btn smallbtn" data-sc="all" onclick="slipScope('all')">All entries</button></div>
         <div class="small muted" id="slScopeNote"></div>
@@ -5247,6 +5277,7 @@ async function openSlipStudio(ids, fmt) {
   const root = document.getElementById('slipStudio');
   root.querySelector('.sl-ctl').addEventListener('input', slipOnInput);
   root.querySelector('.sl-ctl').addEventListener('change', slipOnInput);
+  root.querySelector('.sl-ctl').addEventListener('click', e => { const a = e.target.closest('[data-sclr]'); if (!a) return; e.preventDefault(); const S = window.__slip; slSetPath(S.cfg, a.dataset.sclr, ''); slipStore(); document.getElementById('slCtlBox').innerHTML = slipCtlHtml(S.cfg); slipRender(); });
   const wrapEl = document.getElementById('slWrap'), box = document.getElementById('slBox'); let st = null;
   const pt = e => { const r = document.getElementById('slCv').getBoundingClientRect(); return { x: Math.min(Math.max(e.clientX - r.left, 0), r.width), y: Math.min(Math.max(e.clientY - r.top, 0), r.height), w: r.width, h: r.height }; };
   const wordAt = e => { const S = window.__slip, p = pt(e); return S.m ? slipWordAt(p.x / p.w * S.m.W, p.y / p.h * S.m.H) : -1; };
@@ -5263,7 +5294,7 @@ async function openSlipStudio(ids, fmt) {
   wrapEl.onpointerup = () => { st = null; if (window.__slip) window.__slip.msd = false; };
   window.__slipResize = () => slipFitSize();
   window.addEventListener('resize', window.__slipResize);
-  slipTabs(); slipScopeUI(); slipRender();
+  slipTabs(); slipScopeUI(); slipSubChange();
 }
 function slipClose() { document.getElementById('slipStudio')?.remove(); if (window.__slipResize) window.removeEventListener('resize', window.__slipResize); window.__slip = null; }
 function slipTabs() {
@@ -5274,6 +5305,26 @@ function slipTabs() {
   document.getElementById('slMarkBtn').classList.toggle('on', S.mark);
   document.getElementById('slWrap').style.cursor = S.mark ? 'text' : 'crosshair';
 }
+function slipSubs(list, kind) {
+  const m = new Map();
+  list.forEach(o => (o.lines || []).forEach(l => {
+    if (kind === 'pending' && Number(l.qty || 0) - lineRcv(o, l) <= 0) return;
+    const k = cleanTae(l.sub) || o.orderNo || '', e = m.get(k) || { k, items: new Set(), qty: 0 };
+    if (l.itemCode) e.items.add(l.itemCode); e.qty += kind === 'pending' ? Math.max(Number(l.qty || 0) - lineRcv(o, l), 0) : Number(l.qty || 0); m.set(k, e);
+  }));
+  return [...m.values()];
+}
+function slipSubHtml(list, kind) {
+  const subs = slipSubs(list, kind);
+  return subs.map((e, i) => `<label class="sl-chk"><input type="checkbox" checked data-sub="${esc(e.k)}" onchange="slipSubChange()"> ${esc(String(e.k).replace(/\//g, '-'))} <span class="small muted">· ${esc([...e.items].join(', '))} · ${e.qty} pc${kind === 'pending' ? ' pending' : ''}</span></label>`).join('') || '<div class="small muted">No sub-orders.</div>';
+}
+function slipSubChange() {
+  const S = window.__slip; if (!S) return; const bx = [...document.querySelectorAll('#slSubList [data-sub]')];
+  S.skip = bx.filter(b => !b.checked).map(b => b.dataset.sub);
+  const c = document.getElementById('slSubCnt'); if (c) c.textContent = '(' + (bx.length - S.skip.length) + ' of ' + bx.length + ')';
+  S.msel = null; slipRender();
+}
+function slipSubAll(on) { document.querySelectorAll('#slSubList [data-sub]').forEach(b => b.checked = !!on); slipSubChange(); }
 function slipScopeUI() {
   const S = window.__slip; if (!S) return; const e = S.scope === 'entry';
   document.querySelectorAll('#slipStudio [data-sc]').forEach(b => b.classList.toggle('on', b.dataset.sc === S.scope));
@@ -5331,6 +5382,7 @@ function slipOnInput(e) {
   let v = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.type === 'range' ? Number(el.value) : el.value;
   if (el.tagName === 'SELECT' && el.dataset.n === '1') v = Number(v);
   slSetPath(S.cfg, p, v);
+  if (el.type === 'color' && el.parentNode.querySelector('[data-sclr]')) el.parentNode.querySelector('[data-sclr]').textContent = 'clear';
   if (el.type === 'range') { const b = el.parentNode.querySelector('.slv'); if (b) b.textContent = v; }
   slipStore(); slipSched();
 }
@@ -5339,7 +5391,7 @@ function slipSched() { clearTimeout(__slT); __slT = setTimeout(slipRender, 120);
 async function slipRender() {
   const S = window.__slip; if (!S) return; const t = ++S.tok;
   try {
-    const cv = await renderOrderCanvas(S.list, S.cfg, 1.5);
+    const cv = await renderOrderCanvas(S.list, S.cfg, 1.5, { kind: S.kind, skip: S.skip });
     if (!window.__slip || window.__slip !== S || t !== S.tok) return;
     const pv = document.getElementById('slCv'); if (!pv) return;
     pv.width = cv.width; pv.height = cv.height; pv.getContext('2d').drawImage(cv, 0, 0);
@@ -5368,9 +5420,10 @@ function slipReset() {
 const slName = () => safeName((document.getElementById('slName') || {}).value || (window.__slip && window.__slip.name) || 'Order');
 async function slipPngCanvas(crop) {
   const S = window.__slip; let sel = null;
+  if (document.querySelectorAll('#slSubList [data-sub]').length && S.skip.length >= document.querySelectorAll('#slSubList [data-sub]').length) { toast('Select at least one sub-order.'); return null; }
   if (crop) { sel = S.sel; if (!sel || sel.w < 0.01 || sel.h < 0.01) { toast('Drag on the image to select an area first.'); return null; } }
   toast('Preparing image...');
-  const cv = await renderOrderCanvas(S.list, S.cfg, S.cfg.q);
+  const cv = await renderOrderCanvas(S.list, S.cfg, S.cfg.q, { kind: S.kind, skip: S.skip });
   if (!sel) return cv;
   const out = document.createElement('canvas'), x = Math.round(sel.x * cv.width), y = Math.round(sel.y * cv.height);
   out.width = Math.max(1, Math.min(cv.width - x, Math.round(sel.w * cv.width))); out.height = Math.max(1, Math.min(cv.height - y, Math.round(sel.h * cv.height)));
@@ -5389,8 +5442,8 @@ async function slipSharePng() {
   } catch (e) { alert('Image could not be created: ' + e.message); }
 }
 async function slipPdfFile() {
-  const S = window.__slip; toast('Preparing PDF...');
-  const cv = await renderOrderCanvas(S.list, S.cfg, S.cfg.qp, { noBorder: true });
+  const S = window.__slip; const nb = document.querySelectorAll('#slSubList [data-sub]').length; if (nb && S.skip.length >= nb) throw new Error('Select at least one sub-order.'); toast('Preparing PDF...');
+  const cv = await renderOrderCanvas(S.list, S.cfg, S.cfg.qp, { noBorder: true, kind: S.kind, skip: S.skip });
   const blob = await slipPdfBlob(cv, S.cfg); cv.width = cv.height = 1; return blob;
 }
 async function slipSavePdf() {
@@ -5403,6 +5456,204 @@ async function slipSharePdf() {
   } catch (e) { alert('PDF could not be created: ' + e.message); }
 }
 
+/* =====================================================================
+   REPORT STUDIO - live preview of the REAL report (carpenter, supplier, polish, sanding, ...)
+   Edit any text, mark words (colour / highlight / underline / bold), restyle fonts and colours,
+   then save as PNG or PDF. "This report only" keeps other reports unchanged.
+   ===================================================================== */
+var RS_KEY = 'thar_rs_cfg_v1';
+function rsDefaults() { return { font: '', ink: '', titleBg: '', titleInk: '', headBg: '', headInk: '', groupBg: '', cellBg: '', line: '', pageBg: '' }; }
+function rsLoad() { try { return slipMerge(rsDefaults(), JSON.parse(localStorage.getItem(RS_KEY) || 'null')); } catch (_) { return rsDefaults(); } }
+function rsEntries() { try { return JSON.parse(localStorage.getItem(RS_KEY + '_e') || '{}') || {}; } catch (_) { return {}; } }
+function rsEntrySave(k, d) { const m = rsEntries(); if (d && Object.keys(d).length) m[k] = d; else delete m[k]; try { localStorage.setItem(RS_KEY + '_e', JSON.stringify(m)); } catch (_) {} }
+/* CSS override. The class is repeated so it always beats the report's own (very specific) rules. */
+function rsCss(c) {
+  const R = '.rsx.rsx.rsx.rsx.rsx.rsx', P = ['#printContainer', '#pngStage', '#rsStage']; let o = '';
+  const add = (sel, decl) => { o += sel.split(',').map(s => P.map(p => p + ' ' + R + ' ' + s.trim()).join(',')).join(',') + '{' + decl + '}\n'; };
+  const fam = c.font ? (SLIP_FONTS.find(f => f[0] === c.font) || [])[2] : '';
+  if (fam) add('*', 'font-family:' + fam + '!important');
+  if (c.pageBg) { add('', 'background:' + c.pageBg + '!important'); add('.oxp', 'background:' + c.pageBg + '!important'); }
+  if (c.ink) add('td,.oxb,.oxn,.oxb *,td b,td span,td div', 'color:' + c.ink + '!important');
+  if (c.line) add('table.oxt,table.oxt td,table.rst,table.rst td,.oxb', 'border-color:' + c.line + '!important');
+  if (c.cellBg) add('table.oxt td,table.rst td', 'background:' + c.cellBg + '!important');
+  if (c.groupBg) add('tr.oxg td,tr.ot td,tr.tt td', 'background:' + c.groupBg + '!important');
+  if (c.headBg) add('tr.o3 td,tr.h3 td', 'background:' + c.headBg + '!important');
+  if (c.headInk) add('tr.o3 td,tr.h3 td,tr.o3 td *,tr.h3 td *', 'color:' + c.headInk + '!important');
+  if (c.titleBg) add('tr.o1 td,tr.h1 td', 'background:' + c.titleBg + '!important');
+  if (c.titleInk) add('tr.o1 td,tr.h1 td,tr.o1 td *,tr.h1 td *', 'color:' + c.titleInk + '!important');
+  o += '.rs-off{display:none!important}\n';
+  return o;
+}
+const RS_UI = [
+  ['Font & Text', 1, [['font', 'Font', 'font'], ['ink', 'Text colour', 'color']]],
+  ['Title Row (logo / heading)', 0, [['titleBg', 'Background', 'color'], ['titleInk', 'Text colour', 'color']]],
+  ['Column Header Row', 1, [['headBg', 'Background', 'color'], ['headInk', 'Text colour', 'color']]],
+  ['Group / Total Rows', 0, [['groupBg', 'Background', 'color']]],
+  ['Cells, Lines & Page', 0, [['cellBg', 'Cell background', 'color'], ['line', 'Line colour', 'color'], ['pageBg', 'Page background', 'color']]]
+];
+function rsCtlHtml(cfg) {
+  return RS_UI.map(([t, open, items]) => `<details${open ? ' open' : ''}><summary>${esc(t)}</summary><div class="sl-g">` + items.map(([p, l, ty]) => {
+    const v = cfg[p];
+    if (ty === 'font') return `<div class="field sl-w"><label>${l}</label><select data-p="${p}"><option value=""${v === '' ? ' selected' : ''}>Report default</option>${SLIP_FONTS.map(f => `<option value="${f[0]}"${v === f[0] ? ' selected' : ''}>${esc(f[1])}</option>`).join('')}</select></div>`;
+    return `<div class="field"><label>${l} <a href="#" data-clr="${p}" style="font-weight:700">clear</a></label><input type="color" data-p="${p}" value="${v || '#ffffff'}" data-set="${v ? 1 : 0}"></div>`;
+  }).join('') + `</div></details>`).join('');
+}
+const RS_CSS = `
+#rsStudio .rs-host{overflow:auto;border-radius:10px;background:#cbd5e1;max-height:46vh;-webkit-overflow-scrolling:touch}
+#rsStudio.full .rs-host{max-height:none}
+#rsStudio .rs-box{position:relative;transform-origin:top left}
+#rsStudio iframe{border:0;background:#fff;display:block}
+#rsStudio .rs-prev{background:inherit;position:sticky;top:-1px;z-index:5;padding:6px 0 8px;border-bottom:1px solid rgba(148,163,184,.3)}
+#rsStudio.full .rs-prev{position:static}
+#rsStudio .sl-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+#rsStudio .sl-tabs .on{outline:2px solid #38bdf8;background:rgba(56,189,248,.18)}
+#rsStudio .rs-fmt{display:none;margin-top:8px}
+#rsStudio.edit .rs-fmt{display:block}
+@media(min-width:900px){#rsStudio .sl-body{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;align-items:start}#rsStudio .rs-prev{top:0;border-bottom:0}#rsStudio .rs-host{max-height:70vh}}
+`;
+async function rsPreviewDoc(html, cfg) {
+  const F = window.__ocForce; window.__ocForce = OSX_FORCE; let rules = '';
+  try { rules = printCssRules(); } catch (_) {} finally { window.__ocForce = F; }
+  rules = rules.replace(/#pngStage/g, '#rsStage');
+  const osx = /class="osx"|class="oxp"/.test(html), W = osx ? OSX.W : PG.W, pad = osx ? OSX.M : 24;
+  return { W, doc: '<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box}html,body{margin:0;background:#fff}' + rules + '</style><style id="rsCustom">' + rsCss(cfg) + '</style></head><body><div id="rsStage" style="width:' + W + 'px;padding:' + pad + 'px;background:#fff"><div class="rsx">' + html + '</div></div></body></html>' };
+}
+async function openReportStudio(name, asPng) {
+  const pc = document.getElementById('printContainer'), html = pc ? pc.innerHTML : '';
+  if (!html.trim()) return toast('Nothing to save.');
+  const cp = o => JSON.parse(JSON.stringify(o)), glob = rsLoad(), diff = rsEntries()[name] || {};
+  window.__rs = { name, html, ek: name, global: glob, diff, scope: 'entry', cfg: slipMerge(cp(glob), cp(diff)), edit: false, fit: true, W: 1123, asPng };
+  document.getElementById('rsStudio')?.remove();
+  if (!document.getElementById('rsStudioCss')) { const s = document.createElement('style'); s.id = 'rsStudioCss'; s.textContent = (SLIP_CSS + SLIP_CSS2).replace(/#slipStudio/g, '#rsStudio') + RS_CSS; document.head.appendChild(s); }
+  const swT = ['#d32f2f', '#1d4ed8', '#15803d', '#ea580c', '#111111'], swH = ['#fde047', '#86efac', '#f9a8d4', '#67e8f9'];
+  document.body.insertAdjacentHTML('beforeend', `<div class="modal-backdrop" id="rsStudio"><section class="card record-modal" style="width:min(1150px,100%)!important">
+    <div class="section-title"><h3>Report Studio</h3><button class="btn smallbtn" onclick="rsClose()">✕ Close</button></div>
+    <div class="sl-body">
+      <div class="rs-prev">
+        <div class="sl-tabs">
+          <button class="btn smallbtn" id="rsEditBtn" onclick="rsEditMode()">✎ Edit / Mark Text</button>
+          <button class="btn smallbtn" id="rsFitBtn" onclick="rsFit()">Show: Fit screen</button>
+        </div>
+        <div class="sl-chip" id="rsChip"></div>
+        <div class="small muted" id="rsHint" style="margin-bottom:6px">This is the real report you are saving. Changes show live.</div>
+        <div class="rs-host" id="rsHost"><div class="rs-box" id="rsBox"><iframe id="rsFr" title="Report preview"></iframe></div></div>
+        <div class="rs-fmt">
+          <div class="small muted">Select text in the preview, then choose a style. You can also type to change any text.</div>
+          <div class="sl-sub">Text colour</div>
+          <div class="sl-sws">${swT.map(c => `<button class="sl-sw" style="background:${c}" onclick="rsFmt('foreColor','${c}')" aria-label="Text colour ${c}"></button>`).join('')}<input type="color" value="#d32f2f" onchange="rsFmt('foreColor',this.value)"></div>
+          <div class="sl-sub">Highlight colour</div>
+          <div class="sl-sws">${swH.map(c => `<button class="sl-sw" style="background:${c}" onclick="rsFmt('hiliteColor','${c}')" aria-label="Highlight ${c}"></button>`).join('')}<input type="color" value="#fde047" onchange="rsFmt('hiliteColor',this.value)"></div>
+          <div class="actions" style="margin-top:10px"><button class="btn smallbtn" onclick="rsFmt('underline')"><u>Underline</u></button><button class="btn smallbtn" onclick="rsFmt('bold')"><b>Bold</b></button><button class="btn smallbtn" onclick="rsFmt('removeFormat')">Clear style</button><button class="btn smallbtn" onclick="rsFmt('undo')">↶ Undo</button></div>
+        </div>
+        <div class="actions" style="margin-top:10px"><button class="btn primary smallbtn" onclick="rsExport(true)">Save PNG</button><button class="btn blue smallbtn" onclick="rsExport(false)">Save PDF</button></div>
+        <div class="small muted" style="margin-top:6px">PDF opens the print dialog: choose "Save as PDF" (real selectable text). Typed edits and marks apply to this save only.</div>
+      </div>
+      <div class="sl-ctl">
+        <details id="rsRowD" open style="display:none"><summary>Rows / Sub-orders to include <span id="rsRowCnt" class="small muted"></span></summary><div style="padding-bottom:12px"><div class="small muted" style="margin-bottom:6px">Untick a row to leave it out. Totals in the report are NOT recalculated.</div><div class="actions" style="margin-bottom:8px"><button class="btn smallbtn" onclick="rsRows(1)">Select all</button><button class="btn smallbtn" onclick="rsRows(0)">Select none</button></div><div id="rsRowList"></div></div></details>
+        <div class="sl-sub" style="margin-top:2px">Apply design changes to</div>
+        <div class="sl-seg"><button class="btn smallbtn" data-sc="entry" onclick="rsScope('entry')">This report only</button><button class="btn smallbtn" data-sc="all" onclick="rsScope('all')">All reports</button></div>
+        <div class="small muted" id="rsNote"></div>
+        <div class="actions" style="margin:6px 0 4px"><button class="btn smallbtn" id="rsResetBtn" onclick="rsReset()">↺ Reset to Default</button></div>
+        <div id="rsCtl">${rsCtlHtml(window.__rs.cfg)}</div>
+      </div>
+    </div></section></div>`);
+  const root = document.getElementById('rsStudio'), fr = document.getElementById('rsFr');
+  root.querySelector('.sl-ctl').addEventListener('input', rsOnInput);
+  root.querySelector('.sl-ctl').addEventListener('change', rsOnInput);
+  root.querySelector('.sl-ctl').addEventListener('click', e => { const a = e.target.closest('[data-clr]'); if (!a) return; e.preventDefault(); const S = window.__rs; S.cfg[a.dataset.clr] = ''; rsStore(); document.getElementById('rsCtl').innerHTML = rsCtlHtml(S.cfg); rsApplyCss(); });
+  const pv = await rsPreviewDoc(html, window.__rs.cfg); window.__rs.W = pv.W;
+  fr.style.width = pv.W + 'px';
+  fr.onload = () => { try { fr.contentDocument.execCommand('styleWithCSS', false, true); } catch (_) {} rsBuildRows(); rsSize(); };
+  fr.srcdoc = pv.doc;
+  window.__rsResize = () => rsSize(); window.addEventListener('resize', window.__rsResize);
+  rsScopeUI();
+}
+function rsBuildRows() {
+  const S = window.__rs, fr = document.getElementById('rsFr'); if (!S || !fr || !fr.contentDocument) return;
+  const skip = /\b(o1|o2|o3|ot|oxg|h1|h2|h3|tt|sg)\b/; S.rows = [];
+  fr.contentDocument.querySelectorAll('.rsx tr').forEach(tr => {
+    if (skip.test(tr.className) || tr.querySelector('table') || tr.children.length < 3) return;
+    const txt = [...tr.children].map(c => c.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · '); if (!txt) return;
+    tr.dataset.rsid = S.rows.length; S.rows.push(txt.slice(0, 90));
+  });
+  document.getElementById('rsRowList').innerHTML = S.rows.map((t, i) => `<label class="sl-chk"><input type="checkbox" checked data-row="${i}" onchange="rsRow(${i},this.checked)"> <span style="font-weight:600;font-size:13px">${i + 1}. ${esc(t)}</span></label>`).join('');
+  document.getElementById('rsRowD').style.display = S.rows.length > 1 ? '' : 'none'; rsRowCnt();
+}
+function rsRowCnt() { const bx = [...document.querySelectorAll('#rsRowList [data-row]')], c = document.getElementById('rsRowCnt'); if (c) c.textContent = '(' + bx.filter(b => b.checked).length + ' of ' + bx.length + ')'; }
+function rsRow(i, on) { const d = document.getElementById('rsFr').contentDocument, tr = d.querySelector('tr[data-rsid="' + i + '"]'); if (tr) tr.classList.toggle('rs-off', !on); rsRowCnt(); setTimeout(rsSize, 30); }
+function rsRows(on) { document.querySelectorAll('#rsRowList [data-row]').forEach(b => { b.checked = !!on; rsRow(+b.dataset.row, !!on); }); }
+function rsClose() { document.getElementById('rsStudio')?.remove(); if (window.__rsResize) window.removeEventListener('resize', window.__rsResize); window.__rs = null; }
+function rsSize() {
+  const S = window.__rs, fr = document.getElementById('rsFr'), host = document.getElementById('rsHost'), box = document.getElementById('rsBox'); if (!S || !fr || !fr.contentDocument || !fr.contentDocument.body) return;
+  const h = Math.max(fr.contentDocument.documentElement.scrollHeight, 200), k = S.fit ? Math.min(1, (host.clientWidth || S.W) / S.W) : 1;
+  fr.style.height = h + 'px'; box.style.transform = 'scale(' + k + ')'; box.style.width = S.W + 'px'; box.style.height = h + 'px';
+  host.style.height = Math.round(h * k) + 'px'; host.style.maxHeight = S.fit ? '46vh' : 'none';
+}
+function rsFit() { const S = window.__rs; if (!S) return; S.fit = !S.fit; document.getElementById('rsStudio').classList.toggle('full', !S.fit); document.getElementById('rsFitBtn').textContent = S.fit ? 'Show: Fit screen' : 'Show: Full size'; rsSize(); }
+function rsEditMode() {
+  const S = window.__rs, fr = document.getElementById('rsFr'); if (!S || !fr.contentDocument) return; S.edit = !S.edit;
+  const b = fr.contentDocument.querySelector('.rsx'); if (b) b.contentEditable = S.edit ? 'true' : 'false';
+  document.getElementById('rsStudio').classList.toggle('edit', S.edit); document.getElementById('rsEditBtn').classList.toggle('on', S.edit);
+  document.getElementById('rsHint').textContent = S.edit ? 'Edit mode: tap text to type, or select words and use the colour / highlight / underline buttons below the preview.' : 'This is the real report you are saving. Changes show live.';
+  setTimeout(rsSize, 50);
+}
+function rsFmt(cmd, val) { const fr = document.getElementById('rsFr'); if (!fr || !fr.contentDocument) return; try { fr.contentDocument.execCommand('styleWithCSS', false, true); fr.contentDocument.execCommand(cmd, false, val || null); } catch (_) {} }
+function rsApplyCss() { const S = window.__rs, fr = document.getElementById('rsFr'); if (!S || !fr.contentDocument) return; const st = fr.contentDocument.getElementById('rsCustom'); if (st) st.textContent = rsCss(S.cfg); setTimeout(rsSize, 30); }
+function rsStore() {
+  const S = window.__rs; if (!S) return;
+  if (S.scope === 'all') { S.global = JSON.parse(JSON.stringify(S.cfg)); try { localStorage.setItem(RS_KEY, JSON.stringify(S.global)); } catch (_) {} }
+  else { S.diff = slipDiff(S.global, S.cfg); rsEntrySave(S.ek, S.diff); }
+}
+function rsOnInput(e) {
+  const S = window.__rs, el = e.target, p = el.dataset && el.dataset.p; if (!S || !p) return;
+  S.cfg[p] = el.value; rsStore(); rsApplyCss();
+}
+function rsScopeUI() {
+  const S = window.__rs; if (!S) return; const e = S.scope === 'entry';
+  document.querySelectorAll('#rsStudio [data-sc]').forEach(b => b.classList.toggle('on', b.dataset.sc === S.scope));
+  document.getElementById('rsChip').textContent = 'Editing: ' + (e ? 'this report only' : 'default design for all reports');
+  document.getElementById('rsNote').textContent = e ? 'Design changes below are remembered for this report only. Other reports stay unchanged.' : 'Design changes below become the default for ALL reports. This report\'s own changes are hidden while this is selected.';
+  document.getElementById('rsResetBtn').textContent = e ? '↺ Reset this report to default' : '↺ Reset all reports to factory default';
+  document.getElementById('rsEditBtn').classList.toggle('on', S.edit); document.getElementById('rsFitBtn').textContent = S.fit ? 'Show: Fit screen' : 'Show: Full size';
+}
+function rsScope(sc) {
+  const S = window.__rs; if (!S || S.scope === sc) return; const cp = o => JSON.parse(JSON.stringify(o));
+  S.scope = sc; S.cfg = sc === 'all' ? cp(S.global) : slipMerge(cp(S.global), cp(S.diff));
+  document.getElementById('rsCtl').innerHTML = rsCtlHtml(S.cfg); rsScopeUI(); rsApplyCss();
+}
+function rsReset() {
+  const S = window.__rs; if (!S) return; const cp = o => JSON.parse(JSON.stringify(o));
+  if (S.scope === 'entry') { S.diff = {}; rsEntrySave(S.ek, null); S.cfg = cp(S.global); }
+  else { S.global = rsDefaults(); try { localStorage.removeItem(RS_KEY); } catch (_) {} S.cfg = cp(S.global); }
+  document.getElementById('rsCtl').innerHTML = rsCtlHtml(S.cfg); rsApplyCss(); toast('Reset to default design');
+}
+async function rsExport(asPng) {
+  const S = window.__rs, fr = document.getElementById('rsFr'); if (!S || !fr.contentDocument) return;
+  const rsx = fr.contentDocument.querySelector('.rsx').cloneNode(true); rsx.removeAttribute('contenteditable'); rsx.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
+  const bxs = [...document.querySelectorAll('#rsRowList [data-row]')]; if (bxs.length && !bxs.some(b => b.checked)) return toast('Select at least one row.');
+  rsx.querySelectorAll('.rs-off').forEach(n => n.remove());
+  const final = '<style>' + rsCss(S.cfg) + '</style><div class="rsx">' + rsx.innerHTML + '</div>', name = S.name;
+  rsClose();
+  document.getElementById('printContainer').innerHTML = final;
+  window.__rsBypass = true; window.__ocForce = OSX_FORCE;
+  try { await __emitReport0(name, asPng); } finally { window.__rsBypass = false; }
+}
+var __emitReport0 = emitReport;
+emitReport = async function (name, asPng) {
+  if (window.__rsBypass || window.__ocCap) return __emitReport0(name, asPng);
+  window.__rsPill = 0;
+  return openReportStudio(name, asPng);
+};
+
+/* sliders: a vertical swipe that starts on a slider scrolls the page instead of changing the value */
+(function () { var s = document.createElement('style'); s.id = 'rangeTouchFix'; s.textContent = 'input[type=range]{touch-action:pan-y!important;-webkit-tap-highlight-color:transparent}'; document.head.appendChild(s); })();
+function showPendingSlip(ids) {
+  const A = getActiveDB(), list = ids.map(i => A.orders.find(o => o.id === i)).filter(Boolean);
+  if (!list.length) return toast('Nothing to save.');
+  const any = list.some(o => (o.lines || []).some(l => Number(l.qty || 0) - lineRcv(o, l) > 0));
+  if (!any) return toast('Nothing is pending for this order.');
+  return openSlipStudio(ids, 'png', 'pending');
+}
 async function showOrderPNG(ids) {
   const A = getActiveDB(), list = ids.map(i => A.orders.find(o => o.id === i)).filter(Boolean);
   if (!list.length) return toast('Nothing to save.');
@@ -9472,8 +9723,8 @@ function grab(k,el){return new Promise(function(res){var btn=null;
 try{var cp=el&&el.closest&&el.closest('.oc-caps'),ac=cp&&cp.previousElementSibling,re=k==='pdf'?/PDF/:/PNG/;
 if(ac)for(var j=0;j<ac.children.length;j++){if(re.test(ac.children[j].textContent)){btn=ac.children[j];break}}}catch(e){}
 if(!btn){res('');return}
-CAP={html:''};try{btn.dispatchEvent(new MouseEvent('click',{bubbles:false,cancelable:true}))}catch(e){}
-var n=0,t=setInterval(function(){n++;if((CAP&&CAP.html)||n>40){clearInterval(t);var h=CAP?CAP.html:'';CAP=null;if(h)LAST=h;res(h)}},100)})}
+CAP={html:''};window.__ocCap=1;try{btn.dispatchEvent(new MouseEvent('click',{bubbles:false,cancelable:true}))}catch(e){}
+var n=0,t=setInterval(function(){n++;if((CAP&&CAP.html)||n>40){clearInterval(t);var h=CAP?CAP.html:'';CAP=null;window.__ocCap=0;if(h)LAST=h;res(h)}},100)})}
 function realBody(s,html){var d=dims(s),W=d[0],H=d[1],IN=s.mg,B=s.bs==='n'?0:s.bw,PAD=Math.max(s.pad,s.r>0?Math.round(s.r*.45):0),CH=IN+B+PAD,cw=Math.max(50,W-2*CH),ch=Math.max(50,H-2*CH-16);
 var h2=html.replace(/#printContainer|#pngStage/g,'#ocStage');
 var fr=B?'<div style="position:absolute;left:'+IN+'px;top:'+IN+'px;right:'+IN+'px;bottom:'+IN+'px;border:'+B+'px '+BM[s.bs]+' '+s.bcol+';border-radius:'+Math.max(0,s.r)+'px;'+(s.bs==='h'?'box-shadow:0 6px 18px rgba(0,0,0,.35);':'')+'"></div>':'';
@@ -9549,6 +9800,8 @@ function lbl(){document.querySelectorAll('.oc-cap').forEach(function(b){var s=ge
 function close(){var ov=document.getElementById('ocOv');if(ov)ov.remove()}
 function open(k,el){if(document.getElementById('ocOv'))return;
 try{var cp0=el&&el.closest&&el.closest('.oc-caps'),ac0=cp0&&cp0.previousElementSibling;if(ac0&&window.openSlipStudio)for(var j0=0;j0<ac0.children.length;j0++){var b0=ac0.children[j0],m0=/^\s*(showOrderPNG|printOrders)\((.*)\)\s*;?\s*$/.exec(b0.getAttribute('onclick')||'');if(m0&&(k==='pdf'?/PDF/:/PNG/).test(b0.textContent)){var ids0=(new Function('return ['+m0[2]+']'))()[0];return openSlipStudio(ids0,k)}}}catch(e0){}
+if(!window.__rsSkip&&window.openReportStudio){var cp1=el&&el.closest&&el.closest('.oc-caps'),ac1=cp1&&cp1.previousElementSibling,btn1=null;if(ac1)for(var j1=0;j1<ac1.children.length;j1++){if((k==='pdf'?/PDF/:/PNG/).test(ac1.children[j1].textContent)){btn1=ac1.children[j1];break}}
+if(btn1){window.__rsPill=1;try{toast('Opening report studio...')}catch(e1){}try{btn1.click()}catch(e1){}setTimeout(function(){if(window.__rsPill&&!document.getElementById('pngModal')){window.__rsPill=0;window.__rsSkip=1;try{open(k,el)}finally{window.__rsSkip=0}}},6000);return}}
 KK=k;S=get(k);SRC.html='';SRC.fail=0;Z=1;try{RULES=(typeof o0==='function'?o0():'').replace(/#pngStage/g,'#ocStage')}catch(e){RULES=''}var ov=document.createElement('div');ov.className='ut-ov';ov.id='ocOv';ov.style.zIndex=10001;
 ov.innerHTML='<div class="ut-sheet" role="dialog" aria-modal="true" aria-label="Customize '+k.toUpperCase()+'">'+build(k)+'</div>';document.body.appendChild(ov);bindZoom(ov);refresh();
 grab(k,el).then(function(h){if(!document.getElementById('ocOv'))return;if(h)SRC.html=h;else SRC.fail=1;refresh()});
@@ -9561,7 +9814,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')close()});
 function caps(a,sm){return'<div class="oc-caps'+(sm?' sm':'')+'">'+a.map(function(k){return'<button type="button" class="oc-cap" data-oc="'+k+'" onclick="event.stopPropagation();OC.open(\''+k+'\',this)">'+'Customize '+k.toUpperCase()+'<small>'+pn(k,get(k).p)+'</small></button>'}).join('')+'</div>'}
 function has(n){return n&&n.classList&&n.classList.contains('oc-caps')}
 function scan(){var q=document.querySelectorAll('.actions');
-for(var i=0;i<q.length;i++){var a=q[i];if(a.closest('.ut-ov,#pngModal,#slipStudio')||has(a.nextElementSibling))continue;var pdf=0,png=0;
+for(var i=0;i<q.length;i++){var a=q[i];if(a.closest('.ut-ov,#pngModal,#slipStudio,#rsStudio')||has(a.nextElementSibling))continue;var pdf=0,png=0;
 for(var j=0;j<a.children.length;j++){var t=a.children[j].textContent;if(/PDF/.test(t))pdf=1;if(/PNG/.test(t))png=1}
 if(pdf||png)a.insertAdjacentHTML('afterend',caps((pdf?['pdf']:[]).concat(png?['png']:[]),!!a.closest('.item')))}
 var u=document.querySelector('.ut-bar');if(u&&!has(u.nextElementSibling))u.insertAdjacentHTML('afterend',caps(['pdf','png'],0))}
@@ -11838,6 +12091,10 @@ try{Object.defineProperty(window,'TAE_FMT',{configurable:true,get:function(){ret
 
 <!-- ===================================================================
   AI PRO ASSISTANT  (added in V1.0.82-live, integrated into the robot button in V1.0.83-live,
+  V1.0.190: Sliders no longer change when you swipe up/down over them (vertical swipe now scrolls the page).
+  V1.0.189: Order Slip Studio: separate styling for Item Code line, Item Name line (label and value), and header parts (number, buyer, TAE).
+  V1.0.188: Sub-order / row selection in Order Slip, Pending Slip and Report Studio.
+  V1.0.187: Pending slip (ordered / received / pending) with PNG + PDF; Report Studio for carpenter, supplier, polish, sanding and other reports: live real preview, edit text, mark words, restyle, 'This report only' scope.
   V1.0.186: Order Slip Studio: live customisable PNG/PDF, Mark Text (colour, highlight, underline, bold), 'This entry only' scope, real-entry preview in Customize.
   V1.0.185: English check: the worker-merge warning no longer uses Hinglish words; Assistant chat titles and example replies are always English.
   V1.0.184: Refresh keeps Sub-Admin and Entry accounts logged in too; if a session cannot be restored the login screen now says why.
